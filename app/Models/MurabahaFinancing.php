@@ -20,7 +20,7 @@ class MurabahaFinancing extends Model
         'asset_description', 'supplier', 'purchase_cost_kobo', 'profit_kobo',
         'sale_price_kobo', 'down_payment_kobo', 'outstanding_kobo', 'tenure_months',
         'status', 'invoice_path', 'agreement_on', 'disbursed_on', 'sale_frozen',
-        'financial_transaction_id',
+        'financial_transaction_id', 'import_batch_id', 'is_opening_balance',
     ];
 
     protected function casts(): array
@@ -30,6 +30,7 @@ class MurabahaFinancing extends Model
             'agreement_on' => 'date',
             'disbursed_on' => 'date',
             'sale_frozen' => 'boolean',
+            'is_opening_balance' => 'boolean',
         ];
     }
 
@@ -51,5 +52,10 @@ class MurabahaFinancing extends Model
     public function installments(): HasMany
     {
         return $this->hasMany(MurabahaInstallment::class);
+    }
+
+    public function importBatch(): BelongsTo
+    {
+        return $this->belongsTo(FinancingImportBatch::class, 'import_batch_id');
     }
 }
