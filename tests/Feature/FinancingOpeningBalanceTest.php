@@ -548,7 +548,7 @@ class FinancingOpeningBalanceTest extends TestCase
         $this->assertNotNull(Account::query()->where('code', '3010')->first());
     }
 
-    public function test_islamic_financings_count_in_active_loan_check(): void
+    public function test_murabaha_counts_separately_from_conventional_loans(): void
     {
         [$tenant] = $this->makeCooperative();
         app(LedgerService::class)->provisionChart($tenant);
@@ -564,7 +564,8 @@ class FinancingOpeningBalanceTest extends TestCase
 
         $eligibility = app(LoanEligibilityService::class);
 
-        $this->assertEquals(0, $eligibility->countActiveLoans($member));
+        $this->assertEquals(0, $eligibility->countActiveConventionalLoans($member));
+        $this->assertEquals(0, $eligibility->countActiveMurabaha($member));
 
         $service = app(OpeningFinancingService::class);
         $rows = [[
@@ -575,7 +576,8 @@ class FinancingOpeningBalanceTest extends TestCase
 
         $service->import($rows, CarbonImmutable::parse('2026-07-01'));
 
-        $this->assertEquals(1, $eligibility->countActiveLoans($member));
+        $this->assertEquals(0, $eligibility->countActiveConventionalLoans($member));
+        $this->assertEquals(1, $eligibility->countActiveMurabaha($member));
     }
 
     public function test_islamic_financings_count_in_total_outstanding_debt(): void
@@ -723,5 +725,148 @@ class FinancingOpeningBalanceTest extends TestCase
         $this->assertEquals(0, $result['imported']);
         $this->assertEquals(1, $result['failed']);
         $this->assertStringContainsString('Ambiguous', $result['errors'][0]);
+    }
+
+    public function test_member_with_murabaha_can_still_get_qard_hasan(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $murabahaProduct = $this->createMurabahaProduct();
+        $qardProduct = $this->createQardProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Al',
+            'last_name' => 'Amanah',
+            'email' => 'al.amanah@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Murabaha Loan',
+            'outstanding_amount_kobo' => '50000000',
+            'external_ref' => 'MR-001',
+        ]];
+        $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $eligibility = app(LoanEligibilityService::class);
+        $this->assertEquals(1, $eligibility->countActiveMurabaha($member));
+        $this->assertEquals(0, $eligibility->countActiveQardHasan($member));
+
+        $rows2 = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Qard Hasan',
+            'outstanding_amount_kobo' => '30000000',
+            'external_ref' => 'QH-001',
+        ]];
+        $result = $service->import($rows2, CarbonImmutable::parse('2026-07-01'));
+        $this->assertEquals(1, $result['imported']);
+
+        $this->assertEquals(1, $eligibility->countActiveMurabaha($member));
+        $this->assertEquals(1, $eligibility->countActiveQardHasan($member));
+    }
+
+    public function test_tenant_with_max_active_loans_2_allows_second_loan(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $tenant->settings->update(['max_active_loans' => 2]);
+
+        $product = $this->createMurabahaProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Two',
+            'last_name' => 'Loans',
+            'email' => 'two.loans@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [
+            [
+                'membership_number' => $member->membership_number,
+                'product' => 'Murabaha Loan',
+                'outstanding_amount_kobo' => '50000000',
+                'external_ref' => 'MR-FIRST',
+            ],
+            [
+                'membership_number' => $member->membership_number,
+                'product' => 'Murabaha Loan',
+                'outstanding_amount_kobo' => '30000000',
+                'external_ref' => 'MR-SECOND',
+            ],
+        ];
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $this->assertEquals(2, $result['imported']);
+        $this->assertEquals(0, $result['failed']);
+        $this->assertEquals(2, MurabahaFinancing::query()->where('member_id', $member->id)->count());
+
+        $this->assertEquals(2, (int) $tenant->settings->fresh()->max_active_loans);
+    }
+
+    public function test_conventional_loan_eligibility_unchanged(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Conventional',
+            'last_name' => 'Only',
+            'email' => 'conventional.only@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $eligibility = app(LoanEligibilityService::class);
+
+        $this->assertEquals(0, $eligibility->countActiveConventionalLoans($member));
+
+        $product = $this->createMurabahaProduct();
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Murabaha Loan',
+            'outstanding_amount_kobo' => '50000000',
+        ]];
+        $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $this->assertEquals(0, $eligibility->countActiveConventionalLoans($member));
+        $this->assertEquals(1, $eligibility->countActiveMurabaha($member));
+    }
+
+    public function test_qard_hasan_counts_separately(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $product = $this->createQardProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Qard',
+            'last_name' => 'Separate',
+            'email' => 'qard.separate@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $eligibility = app(LoanEligibilityService::class);
+
+        $this->assertEquals(0, $eligibility->countActiveQardHasan($member));
+        $this->assertEquals(0, $eligibility->countActiveMurabaha($member));
+        $this->assertEquals(0, $eligibility->countActiveConventionalLoans($member));
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Qard Hasan',
+            'outstanding_amount_kobo' => '25000000',
+        ]];
+        $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $this->assertEquals(1, $eligibility->countActiveQardHasan($member));
+        $this->assertEquals(0, $eligibility->countActiveMurabaha($member));
+        $this->assertEquals(0, $eligibility->countActiveConventionalLoans($member));
     }
 }

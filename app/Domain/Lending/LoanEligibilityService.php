@@ -74,14 +74,6 @@ class LoanEligibilityService
             ];
         }
 
-        if ($settings?->loan_check_active_loans ?? true) {
-            $checks[] = $this->activeLoansCheck($member, $settings);
-        }
-
-        if ($amountKobo > 0 && ($settings?->loan_max_debt_to_savings_ratio ?? 0) > 0) {
-            $checks[] = $this->debtToSavingsCheck($member, $amountKobo, $settings);
-        }
-
         return [
             'passed' => collect($checks)->every(fn (array $check) => $check['pass']),
             'amount_kobo' => $amountKobo,
@@ -90,71 +82,42 @@ class LoanEligibilityService
     }
 
     /**
-     * @return array{id: string, label: string, pass: bool, skipped: bool, actual: string, required: string, detail: string}
+     * Count active conventional loans for a member.
+     * Does NOT include Islamic financings - those are counted separately per type.
      */
-    private function activeLoansCheck(Member $member, ?TenantSetting $settings): array
+    public function countActiveConventionalLoans(Member $member): int
     {
-        $maxActive = (int) ($settings?->loan_max_active_facilities ?? 1);
-        $activeCount = $this->countActiveLoans($member);
-        $pass = $activeCount < $maxActive;
-
-        return [
-            'id' => 'active_loans',
-            'label' => "Active loans (max {$maxActive})",
-            'pass' => $pass,
-            'skipped' => false,
-            'actual' => (string) $activeCount,
-            'required' => 'Fewer than '.($maxActive + 1),
-            'detail' => $pass
-                ? "Has {$activeCount} active loan(s). Max allowed is {$maxActive}."
-                : "Has {$activeCount} active loan(s). Max allowed is {$maxActive}.",
-        ];
+        return $member->loans()
+            ->whereIn('status', [LoanStatus::Active->value, LoanStatus::Disbursed->value, 'active', 'disbursed'])
+            ->count();
     }
 
     /**
-     * @return array{id: string, label: string, pass: bool, skipped: bool, actual: string, required: string, detail: string}
+     * Count active Murabaha financings for a member.
      */
-    private function debtToSavingsCheck(Member $member, int $amountKobo, ?TenantSetting $settings): array
+    public function countActiveMurabaha(Member $member): int
     {
-        $maxRatio = (float) ($settings?->loan_max_debt_to_savings_ratio ?? 3.0);
-        $savingsKobo = $this->ledger->memberSavingsBalance($member);
-        $existingDebt = $this->totalOutstandingDebt($member);
-        $projectedDebt = $existingDebt + $amountKobo;
-        $actualRatio = $savingsKobo > 0 ? $projectedDebt / $savingsKobo : PHP_INT_MAX;
-        $pass = $actualRatio <= $maxRatio;
-
-        return [
-            'id' => 'debt_to_savings',
-            'label' => "Debt-to-savings ratio (max {$maxRatio}x)",
-            'pass' => $pass,
-            'skipped' => false,
-            'actual' => sprintf('%.2fx', $actualRatio),
-            'required' => sprintf('≤ %.2fx', $maxRatio),
-            'detail' => $pass
-                ? sprintf('Projected debt-to-savings ratio is %.2fx (max %.2fx).', $actualRatio, $maxRatio)
-                : sprintf('Projected debt-to-savings ratio of %.2fx exceeds max %.2fx.', $actualRatio, $maxRatio),
-        ];
-    }
-
-    public function countActiveLoans(Member $member): int
-    {
-        $conventionalCount = $member->loans()
-            ->whereIn('status', [LoanStatus::Active->value, LoanStatus::Disbursed->value, 'active', 'disbursed'])
-            ->count();
-
-        $murabahaCount = MurabahaFinancing::query()
+        return MurabahaFinancing::query()
             ->where('member_id', $member->id)
             ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
             ->count();
+    }
 
-        $qardCount = QardHasanFinancing::query()
+    /**
+     * Count active Qard Hasan financings for a member.
+     */
+    public function countActiveQardHasan(Member $member): int
+    {
+        return QardHasanFinancing::query()
             ->where('member_id', $member->id)
             ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
             ->count();
-
-        return $conventionalCount + $murabahaCount + $qardCount;
     }
 
+    /**
+     * Total outstanding debt across all financing types.
+     * Used for debt-to-savings ratio calculations.
+     */
     public function totalOutstandingDebt(Member $member): int
     {
         $conventionalDebt = (int) $member->loans()
