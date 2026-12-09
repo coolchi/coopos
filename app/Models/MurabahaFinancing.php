@@ -20,7 +20,7 @@ class MurabahaFinancing extends Model
         'asset_description', 'supplier', 'purchase_cost_kobo', 'profit_kobo',
         'sale_price_kobo', 'down_payment_kobo', 'outstanding_kobo', 'tenure_months',
         'status', 'invoice_path', 'agreement_on', 'disbursed_on', 'sale_frozen',
-        'financial_transaction_id', 'import_batch_id', 'is_opening_balance',
+        'financial_transaction_id', 'import_batch_id', 'is_opening_balance', 'external_ref',
     ];
 
     protected function casts(): array

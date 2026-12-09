@@ -3,10 +3,17 @@
 namespace App\Console\Commands;
 
 use App\Domain\IslamicFinance\OpeningFinancingService;
+use App\Enums\IslamicStructure;
+use App\Enums\MemberStatus;
+use App\Models\IslamicFinancingProduct;
+use App\Models\Member;
+use App\Models\MurabahaFinancing;
+use App\Models\QardHasanFinancing;
 use App\Models\Tenant;
 use App\Support\TenantContext;
-use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 
 class ImportOpeningFinancings extends Command
 {
@@ -45,7 +52,7 @@ class ImportOpeningFinancings extends Command
         TenantContext::set($tenant);
 
         $openingDate = $openingDateInput
-            ? Carbon::parse($openingDateInput)->startOfDay()
+            ? CarbonImmutable::parse($openingDateInput)->startOfDay()
             : $this->defaultOpeningDate($tenant);
 
         $this->info("Tenant: {$tenant->name}");
@@ -62,11 +69,11 @@ class ImportOpeningFinancings extends Command
             return Command::FAILURE;
         }
 
-        $requiredColumns = ['membership_number', 'product', 'outstanding_amount'];
+        $requiredColumns = ['membership_number', 'product', 'outstanding_amount_kobo'];
         $alternates = [
             'membership_number' => ['member'],
-            'product' => ['product_name'],
-            'outstanding_amount' => ['outstanding'],
+            'product' => ['product_name', 'product_uuid', 'product_id'],
+            'outstanding_amount_kobo' => ['outstanding_kobo'],
         ];
 
         foreach ($requiredColumns as $col) {
@@ -107,9 +114,9 @@ class ImportOpeningFinancings extends Command
 
         if ($dryRun) {
             $this->warn('Dry run mode - no data will be imported.');
-            $this->validateRows($rows);
+            $valid = $this->validateRowsFully($rows, $header);
 
-            return Command::SUCCESS;
+            return $valid ? Command::SUCCESS : Command::FAILURE;
         }
 
         if (! $this->confirm('Proceed with import?', true)) {
@@ -141,13 +148,13 @@ class ImportOpeningFinancings extends Command
             : Command::SUCCESS;
     }
 
-    private function defaultOpeningDate(Tenant $tenant): Carbon
+    private function defaultOpeningDate(Tenant $tenant): CarbonImmutable
     {
         $settings = $tenant->settings;
         $startMonth = (int) ($settings?->fiscal_year_start_month ?: 1);
         $year = now()->year;
 
-        return Carbon::create($year, $startMonth, 1)->startOfDay();
+        return CarbonImmutable::create($year, $startMonth, 1)->startOfDay();
     }
 
     /**
@@ -169,30 +176,67 @@ class ImportOpeningFinancings extends Command
     }
 
     /**
+     * Full validation for dry-run: looks up members, products, checks duplicates.
+     *
      * @param  array<int, array<string, string>>  $rows
+     * @param  array<int, string>  $header
      */
-    private function validateRows(array $rows): void
+    private function validateRowsFully(array $rows, array $header): bool
     {
         $errors = [];
         $line = 1;
+        $seenInBatch = [];
 
         foreach ($rows as $row) {
             $line++;
             $memberNumber = trim((string) ($row['membership_number'] ?? $row['member'] ?? ''));
-            $product = trim((string) ($row['product'] ?? $row['product_name'] ?? ''));
-            $outstanding = $row['outstanding_amount'] ?? $row['outstanding'] ?? 0;
+            $productIdentifier = trim((string) ($row['product'] ?? $row['product_name'] ?? $row['product_uuid'] ?? $row['product_id'] ?? ''));
+            $outstandingRaw = $row['outstanding_amount_kobo'] ?? $row['outstanding_kobo'] ?? null;
+            $externalRef = trim((string) ($row['external_ref'] ?? $row['external_reference'] ?? $row['ref'] ?? ''));
 
             if ($memberNumber === '') {
                 continue;
             }
 
             $issues = [];
-            if ($product === '') {
+
+            $member = Member::query()->where('membership_number', $memberNumber)->first();
+            if (! $member) {
+                $issues[] = "unknown member: {$memberNumber}";
+            } elseif ($member->status !== MemberStatus::Active) {
+                $issues[] = "member {$memberNumber} is not active";
+            }
+
+            if ($productIdentifier === '') {
                 $issues[] = 'missing product';
+            } else {
+                $product = $this->resolveProduct($productIdentifier);
+                if ($product === null) {
+                    $issues[] = "unknown product: {$productIdentifier}";
+                } elseif (is_string($product)) {
+                    $issues[] = $product;
+                }
             }
-            if (! is_numeric(str_replace([',', ' ', '-'], '', (string) $outstanding))) {
+
+            if ($outstandingRaw === null || $outstandingRaw === '') {
+                $issues[] = 'missing outstanding_amount_kobo';
+            } elseif (! is_numeric(str_replace([',', ' '], '', (string) $outstandingRaw))) {
                 $issues[] = 'invalid outstanding amount';
+            } elseif ((int) str_replace([',', ' '], '', (string) $outstandingRaw) <= 0) {
+                $issues[] = 'outstanding amount must be greater than zero';
             }
+
+            if ($externalRef !== '') {
+                if ($this->externalRefExists($externalRef)) {
+                    $issues[] = "external_ref '{$externalRef}' already exists";
+                }
+            }
+
+            $batchKey = $memberNumber.':'.$productIdentifier.':'.$externalRef;
+            if (isset($seenInBatch[$batchKey])) {
+                $issues[] = 'duplicate row in this file';
+            }
+            $seenInBatch[$batchKey] = true;
 
             if ($issues) {
                 $errors[] = "Row {$line} ({$memberNumber}): ".implode(', ', $issues);
@@ -201,15 +245,62 @@ class ImportOpeningFinancings extends Command
 
         if ($errors) {
             $this->newLine();
-            $this->warn('Validation issues found:');
-            foreach (array_slice($errors, 0, 20) as $error) {
+            $this->error('Validation errors found:');
+            foreach (array_slice($errors, 0, 30) as $error) {
                 $this->line("  - {$error}");
             }
-            if (count($errors) > 20) {
-                $this->line('  ... and '.(count($errors) - 20).' more issues');
+            if (count($errors) > 30) {
+                $this->line('  ... and '.(count($errors) - 30).' more errors');
             }
-        } else {
-            $this->info('All rows passed basic validation.');
+
+            return false;
         }
+
+        $this->info('All rows passed validation.');
+
+        return true;
+    }
+
+    /**
+     * @return IslamicFinancingProduct|string|null Product on success, error string if ambiguous, null if not found
+     */
+    private function resolveProduct(string $identifier): IslamicFinancingProduct|string|null
+    {
+        if (Str::isUuid($identifier)) {
+            return IslamicFinancingProduct::query()->where('uuid', $identifier)->first();
+        }
+
+        if (is_numeric($identifier)) {
+            $product = IslamicFinancingProduct::query()->where('id', (int) $identifier)->first();
+            if ($product) {
+                return $product;
+            }
+        }
+
+        $products = IslamicFinancingProduct::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($identifier)])
+            ->get();
+
+        if ($products->isEmpty()) {
+            return null;
+        }
+
+        if ($products->count() > 1) {
+            return "ambiguous product name '{$identifier}' matches {$products->count()} products";
+        }
+
+        return $products->first();
+    }
+
+    private function externalRefExists(string $externalRef): bool
+    {
+        return MurabahaFinancing::query()
+            ->where('is_opening_balance', true)
+            ->where('external_ref', $externalRef)
+            ->exists()
+            || QardHasanFinancing::query()
+                ->where('is_opening_balance', true)
+                ->where('external_ref', $externalRef)
+                ->exists();
     }
 }

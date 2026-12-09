@@ -3,16 +3,19 @@
 namespace App\Domain\IslamicFinance;
 
 use App\Domain\Ledger\LedgerService;
+use App\Enums\AccountType;
 use App\Enums\IslamicStructure;
 use App\Enums\LoanStatus;
 use App\Enums\MemberStatus;
+use App\Models\Account;
 use App\Models\FinancingImportBatch;
 use App\Models\IslamicFinancingProduct;
 use App\Models\Member;
 use App\Models\MurabahaFinancing;
 use App\Models\QardHasanFinancing;
 use App\Support\BranchContext;
-use Carbon\Carbon;
+use App\Support\TenantContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -29,12 +32,18 @@ class OpeningFinancingService
      * Import a batch of opening balance financings from parsed CSV rows.
      *
      * @param  iterable<array<string, string>>  $rows
-     * @param  Carbon  $openingDate
+     * @param  CarbonImmutable|\Carbon\Carbon  $openingDate
      * @param  string|null  $filename
      * @return array{batch: FinancingImportBatch, imported: int, failed: int, errors: list<string>}
      */
-    public function import(iterable $rows, Carbon $openingDate, ?string $filename = null): array
+    public function import(iterable $rows, CarbonImmutable|\Carbon\Carbon $openingDate, ?string $filename = null): array
     {
+        $openingDate = $openingDate instanceof CarbonImmutable
+            ? $openingDate
+            : CarbonImmutable::parse($openingDate);
+
+        $this->ensureOpeningBalanceEquityAccount();
+
         $imported = 0;
         $failed = 0;
         $errors = [];
@@ -59,8 +68,12 @@ class OpeningFinancingService
                     continue;
                 }
 
+                $savepoint = 'row_'.$line;
+                DB::statement("SAVEPOINT {$savepoint}");
+
                 try {
                     $result = $this->importRow($row, $openingDate, $batch);
+                    DB::statement("RELEASE SAVEPOINT {$savepoint}");
                     $totalOutstanding += $result['outstanding_kobo'];
                     if ($result['type'] === 'murabaha') {
                         $murabahaCount++;
@@ -69,6 +82,7 @@ class OpeningFinancingService
                     }
                     $imported++;
                 } catch (\Throwable $e) {
+                    DB::statement("ROLLBACK TO SAVEPOINT {$savepoint}");
                     $failed++;
                     $errors[] = "Row {$line}: ".$e->getMessage();
                 }
@@ -86,15 +100,36 @@ class OpeningFinancingService
         return compact('batch', 'imported', 'failed', 'errors');
     }
 
+    private function ensureOpeningBalanceEquityAccount(): void
+    {
+        $tenant = TenantContext::require();
+        $exists = Account::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('code', self::OPENING_BALANCE_EQUITY)
+            ->exists();
+
+        if (! $exists) {
+            Account::query()->create([
+                'tenant_id' => $tenant->id,
+                'code' => self::OPENING_BALANCE_EQUITY,
+                'name' => 'Opening Balance Equity',
+                'type' => AccountType::Equity,
+                'sort_order' => 15,
+                'is_system' => true,
+                'is_active' => true,
+            ]);
+        }
+    }
+
     /**
      * @return array{type: string, financing: MurabahaFinancing|QardHasanFinancing, outstanding_kobo: int}
      */
-    private function importRow(array $row, Carbon $openingDate, FinancingImportBatch $batch): array
+    private function importRow(array $row, CarbonImmutable $openingDate, FinancingImportBatch $batch): array
     {
         $memberNumber = trim((string) ($row['membership_number'] ?? $row['member'] ?? ''));
-        $productName = trim((string) ($row['product'] ?? $row['product_name'] ?? ''));
-        $outstandingRaw = $row['outstanding_amount'] ?? $row['outstanding'] ?? 0;
-        $outstanding = $this->parseAmount($outstandingRaw);
+        $productIdentifier = trim((string) ($row['product'] ?? $row['product_name'] ?? $row['product_uuid'] ?? $row['product_id'] ?? ''));
+        $outstandingRaw = $row['outstanding_amount_kobo'] ?? $row['outstanding_kobo'] ?? null;
+        $outstanding = $this->parseAmountKobo($outstandingRaw);
 
         if ($outstanding <= 0) {
             throw new InvalidArgumentException('Outstanding amount must be greater than zero.');
@@ -109,24 +144,17 @@ class OpeningFinancingService
             throw new InvalidArgumentException("Member {$memberNumber} is not active.");
         }
 
-        $product = IslamicFinancingProduct::query()
-            ->where('name', 'like', "%{$productName}%")
-            ->orWhere('name', $productName)
-            ->first();
+        $product = $this->resolveProduct($productIdentifier);
 
-        if (! $product) {
-            throw new InvalidArgumentException("Unknown product: {$productName}");
+        $externalRef = trim((string) ($row['external_ref'] ?? $row['external_reference'] ?? $row['ref'] ?? ''));
+        if ($this->alreadyImported($batch, $member, $product, $externalRef)) {
+            throw new InvalidArgumentException("Duplicate: financing for member {$memberNumber} with this reference already exists in this batch.");
         }
 
-        $existingKey = $this->idempotencyKey($member, $product, $outstanding);
-        if ($this->alreadyImported($member, $product, $outstanding)) {
-            throw new InvalidArgumentException("Duplicate: member {$memberNumber} already has this financing.");
-        }
-
-        $originalPrincipal = $this->parseAmount($row['original_principal'] ?? $row['principal'] ?? 0);
+        $originalPrincipal = $this->parseAmountKobo($row['original_principal_kobo'] ?? $row['principal_kobo'] ?? null);
         $tenureMonths = (int) ($row['tenure_months'] ?? $row['tenure'] ?? 12);
         $remainingMonths = (int) ($row['remaining_months'] ?? $tenureMonths);
-        $startDate = ! empty($row['start_date']) ? Carbon::parse($row['start_date']) : null;
+        $startDate = ! empty($row['start_date']) ? CarbonImmutable::parse($row['start_date']) : null;
 
         $guarantorNumbers = $this->parseGuarantors($row);
 
@@ -141,6 +169,7 @@ class OpeningFinancingService
                 $openingDate,
                 $startDate,
                 $batch,
+                $externalRef,
             );
             $type = 'murabaha';
             $receivableAccount = '1120';
@@ -155,6 +184,7 @@ class OpeningFinancingService
                 $openingDate,
                 $startDate,
                 $batch,
+                $externalRef,
             );
             $type = 'qard_hasan';
             $receivableAccount = '1110';
@@ -169,6 +199,43 @@ class OpeningFinancingService
         ];
     }
 
+    private function resolveProduct(string $identifier): IslamicFinancingProduct
+    {
+        if ($identifier === '') {
+            throw new InvalidArgumentException('Product name or ID is required.');
+        }
+
+        if (Str::isUuid($identifier)) {
+            $product = IslamicFinancingProduct::query()->where('uuid', $identifier)->first();
+            if (! $product) {
+                throw new InvalidArgumentException("Unknown product UUID: {$identifier}");
+            }
+
+            return $product;
+        }
+
+        if (is_numeric($identifier)) {
+            $product = IslamicFinancingProduct::query()->where('id', (int) $identifier)->first();
+            if ($product) {
+                return $product;
+            }
+        }
+
+        $products = IslamicFinancingProduct::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($identifier)])
+            ->get();
+
+        if ($products->isEmpty()) {
+            throw new InvalidArgumentException("Unknown product: {$identifier}");
+        }
+
+        if ($products->count() > 1) {
+            throw new InvalidArgumentException("Ambiguous product name '{$identifier}' matches {$products->count()} products. Use product UUID instead.");
+        }
+
+        return $products->first();
+    }
+
     private function createMurabahaOpening(
         Member $member,
         IslamicFinancingProduct $product,
@@ -176,12 +243,13 @@ class OpeningFinancingService
         int $originalPrincipalKobo,
         int $tenureMonths,
         int $remainingMonths,
-        Carbon $openingDate,
-        ?Carbon $startDate,
+        CarbonImmutable $openingDate,
+        ?CarbonImmutable $startDate,
         FinancingImportBatch $batch,
+        string $externalRef = '',
     ): MurabahaFinancing {
         $salePriceKobo = $originalPrincipalKobo > 0 ? $originalPrincipalKobo : $outstandingKobo;
-        $paidKobo = max(0, $salePriceKobo - $outstandingKobo);
+        $disbursedOn = $startDate ?? $openingDate->subMonths($tenureMonths - $remainingMonths);
 
         $financing = MurabahaFinancing::query()->create([
             'member_id' => $member->id,
@@ -197,11 +265,12 @@ class OpeningFinancingService
             'outstanding_kobo' => $outstandingKobo,
             'tenure_months' => $tenureMonths,
             'status' => LoanStatus::Active,
-            'agreement_on' => $startDate?->toDateString() ?? $openingDate->subMonths($tenureMonths - $remainingMonths)->toDateString(),
-            'disbursed_on' => $startDate?->toDateString() ?? $openingDate->subMonths($tenureMonths - $remainingMonths)->toDateString(),
+            'agreement_on' => $disbursedOn->toDateString(),
+            'disbursed_on' => $disbursedOn->toDateString(),
             'sale_frozen' => true,
             'import_batch_id' => $batch->id,
             'is_opening_balance' => true,
+            'external_ref' => $externalRef !== '' ? $externalRef : null,
         ]);
 
         $this->generateInstallmentSchedule(
@@ -222,11 +291,13 @@ class OpeningFinancingService
         int $originalPrincipalKobo,
         int $tenureMonths,
         int $remainingMonths,
-        Carbon $openingDate,
-        ?Carbon $startDate,
+        CarbonImmutable $openingDate,
+        ?CarbonImmutable $startDate,
         FinancingImportBatch $batch,
+        string $externalRef = '',
     ): QardHasanFinancing {
         $principalKobo = $originalPrincipalKobo > 0 ? $originalPrincipalKobo : $outstandingKobo;
+        $disbursedOn = $startDate ?? $openingDate->subMonths($tenureMonths - $remainingMonths);
 
         $financing = QardHasanFinancing::query()->create([
             'member_id' => $member->id,
@@ -240,10 +311,11 @@ class OpeningFinancingService
             'tenure_months' => $tenureMonths,
             'status' => LoanStatus::Active,
             'purpose' => 'Opening balance import',
-            'disbursed_on' => $startDate?->toDateString() ?? $openingDate->subMonths($tenureMonths - $remainingMonths)->toDateString(),
-            'maturity_on' => $openingDate->copy()->addMonths($remainingMonths)->toDateString(),
+            'disbursed_on' => $disbursedOn->toDateString(),
+            'maturity_on' => $openingDate->addMonths($remainingMonths)->toDateString(),
             'import_batch_id' => $batch->id,
             'is_opening_balance' => true,
+            'external_ref' => $externalRef !== '' ? $externalRef : null,
         ]);
 
         $this->generateInstallmentSchedule(
@@ -261,7 +333,7 @@ class OpeningFinancingService
         MurabahaFinancing|QardHasanFinancing $financing,
         int $outstandingKobo,
         int $remainingMonths,
-        Carbon $openingDate,
+        CarbonImmutable $openingDate,
         string $type,
     ): void {
         if ($remainingMonths <= 0) {
@@ -272,7 +344,7 @@ class OpeningFinancingService
         $lastAmount = $outstandingKobo - ($monthlyAmount * ($remainingMonths - 1));
 
         for ($i = 1; $i <= $remainingMonths; $i++) {
-            $dueDate = $openingDate->copy()->addMonths($i);
+            $dueDate = $openingDate->addMonths($i);
             $amount = $i === $remainingMonths ? $lastAmount : $monthlyAmount;
 
             $financing->installments()->create([
@@ -290,7 +362,7 @@ class OpeningFinancingService
         MurabahaFinancing|QardHasanFinancing $financing,
         string $receivableAccount,
         int $outstandingKobo,
-        Carbon $openingDate,
+        CarbonImmutable $openingDate,
     ): void {
         $this->ledger->recordTransaction(
             type: 'financing_opening_balance',
@@ -303,7 +375,7 @@ class OpeningFinancingService
             related: $financing,
             channel: 'opening',
             idempotencyKey: 'financing-ob:'.$financing->uuid,
-            postedAt: $openingDate->copy()->endOfDay(),
+            postedAt: $openingDate->endOfDay()->toMutable(),
         );
     }
 
@@ -359,32 +431,51 @@ class OpeningFinancingService
         $financing->update(['status' => LoanStatus::Rejected]);
     }
 
-    private function alreadyImported(Member $member, IslamicFinancingProduct $product, int $outstandingKobo): bool
+    /**
+     * Check if a financing has already been imported.
+     * Uses external_ref for identity if provided, otherwise checks within the same batch by member+product.
+     */
+    private function alreadyImported(FinancingImportBatch $batch, Member $member, IslamicFinancingProduct $product, string $externalRef): bool
     {
+        if ($externalRef !== '') {
+            if ($product->structure === IslamicStructure::Murabaha) {
+                return MurabahaFinancing::query()
+                    ->where('is_opening_balance', true)
+                    ->where('external_ref', $externalRef)
+                    ->exists();
+            }
+
+            return QardHasanFinancing::query()
+                ->where('is_opening_balance', true)
+                ->where('external_ref', $externalRef)
+                ->exists();
+        }
+
         if ($product->structure === IslamicStructure::Murabaha) {
             return MurabahaFinancing::query()
+                ->where('import_batch_id', $batch->id)
                 ->where('member_id', $member->id)
                 ->where('islamic_financing_product_id', $product->id)
-                ->where('is_opening_balance', true)
-                ->where('outstanding_kobo', $outstandingKobo)
                 ->exists();
         }
 
         return QardHasanFinancing::query()
+            ->where('import_batch_id', $batch->id)
             ->where('member_id', $member->id)
             ->where('islamic_financing_product_id', $product->id)
-            ->where('is_opening_balance', true)
-            ->where('outstanding_kobo', $outstandingKobo)
             ->exists();
     }
 
-    private function idempotencyKey(Member $member, IslamicFinancingProduct $product, int $outstandingKobo): string
+    /**
+     * Parse amount in kobo (integer). Expects explicit kobo values.
+     * Strips commas and whitespace, rejects invalid input.
+     */
+    private function parseAmountKobo(mixed $value): int
     {
-        return "ob:{$member->id}:{$product->id}:{$outstandingKobo}";
-    }
+        if ($value === null || $value === '') {
+            return 0;
+        }
 
-    private function parseAmount(mixed $value): int
-    {
         if (is_int($value)) {
             return $value;
         }
@@ -392,13 +483,12 @@ class OpeningFinancingService
         $value = (string) $value;
         $value = str_replace([',', ' '], '', $value);
         $value = ltrim($value, '-');
-        $numeric = (float) $value;
 
-        if ($numeric >= 1 && $numeric === floor($numeric) && strlen((string) (int) $numeric) > 2) {
-            return (int) $numeric;
+        if (! is_numeric($value)) {
+            throw new InvalidArgumentException('Invalid amount: must be a numeric value in kobo.');
         }
 
-        return (int) round($numeric * 100);
+        return (int) round((float) $value);
     }
 
     /**

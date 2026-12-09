@@ -1,13 +1,19 @@
 <?php
 
+use App\Enums\AccountType;
+use App\Models\Tenant;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 return new class extends Migration
 {
     public function up(): void
     {
+        $this->seedOpeningBalanceEquityAccount();
+
         Schema::create('financing_import_batches', function (Blueprint $table) {
             $table->id();
             $table->uuid('uuid')->unique();
@@ -32,8 +38,10 @@ return new class extends Migration
                 ->constrained('financing_import_batches')
                 ->nullOnDelete();
             $table->boolean('is_opening_balance')->default(false)->after('import_batch_id');
+            $table->string('external_ref')->nullable()->after('is_opening_balance');
 
             $table->index(['tenant_id', 'import_batch_id']);
+            $table->index(['is_opening_balance', 'external_ref']);
         });
 
         Schema::table('qard_hasan_financings', function (Blueprint $table) {
@@ -42,8 +50,10 @@ return new class extends Migration
                 ->constrained('financing_import_batches')
                 ->nullOnDelete();
             $table->boolean('is_opening_balance')->default(false)->after('import_batch_id');
+            $table->string('external_ref')->nullable()->after('is_opening_balance');
 
             $table->index(['tenant_id', 'import_batch_id']);
+            $table->index(['is_opening_balance', 'external_ref']);
         });
     }
 
@@ -52,15 +62,44 @@ return new class extends Migration
         Schema::table('qard_hasan_financings', function (Blueprint $table) {
             $table->dropForeign(['import_batch_id']);
             $table->dropIndex(['tenant_id', 'import_batch_id']);
-            $table->dropColumn(['import_batch_id', 'is_opening_balance']);
+            $table->dropIndex(['is_opening_balance', 'external_ref']);
+            $table->dropColumn(['import_batch_id', 'is_opening_balance', 'external_ref']);
         });
 
         Schema::table('murabaha_financings', function (Blueprint $table) {
             $table->dropForeign(['import_batch_id']);
             $table->dropIndex(['tenant_id', 'import_batch_id']);
-            $table->dropColumn(['import_batch_id', 'is_opening_balance']);
+            $table->dropIndex(['is_opening_balance', 'external_ref']);
+            $table->dropColumn(['import_batch_id', 'is_opening_balance', 'external_ref']);
         });
 
         Schema::dropIfExists('financing_import_batches');
+    }
+
+    private function seedOpeningBalanceEquityAccount(): void
+    {
+        $tenants = DB::table('tenants')->pluck('id');
+
+        foreach ($tenants as $tenantId) {
+            $exists = DB::table('accounts')
+                ->where('tenant_id', $tenantId)
+                ->where('code', '3010')
+                ->exists();
+
+            if (! $exists) {
+                DB::table('accounts')->insert([
+                    'uuid' => (string) Str::uuid(),
+                    'tenant_id' => $tenantId,
+                    'code' => '3010',
+                    'name' => 'Opening Balance Equity',
+                    'type' => AccountType::Equity->value,
+                    'sort_order' => 15,
+                    'is_system' => true,
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        }
     }
 };

@@ -5,10 +5,13 @@ namespace App\Domain\Lending;
 use App\Domain\Ledger\LedgerService;
 use App\Enums\ContributionBucket;
 use App\Enums\ContributionFrequency;
+use App\Enums\LoanStatus;
 use App\Models\Contribution;
 use App\Models\ContributionProduct;
 use App\Models\MeetingAttendance;
 use App\Models\Member;
+use App\Models\MurabahaFinancing;
+use App\Models\QardHasanFinancing;
 use App\Models\TenantSetting;
 use App\Support\FiscalPeriod;
 use Illuminate\Support\Collection;
@@ -71,11 +74,104 @@ class LoanEligibilityService
             ];
         }
 
+        if ($settings?->loan_check_active_loans ?? true) {
+            $checks[] = $this->activeLoansCheck($member, $settings);
+        }
+
+        if ($amountKobo > 0 && ($settings?->loan_max_debt_to_savings_ratio ?? 0) > 0) {
+            $checks[] = $this->debtToSavingsCheck($member, $amountKobo, $settings);
+        }
+
         return [
             'passed' => collect($checks)->every(fn (array $check) => $check['pass']),
             'amount_kobo' => $amountKobo,
             'checks' => $checks,
         ];
+    }
+
+    /**
+     * @return array{id: string, label: string, pass: bool, skipped: bool, actual: string, required: string, detail: string}
+     */
+    private function activeLoansCheck(Member $member, ?TenantSetting $settings): array
+    {
+        $maxActive = (int) ($settings?->loan_max_active_facilities ?? 1);
+        $activeCount = $this->countActiveLoans($member);
+        $pass = $activeCount < $maxActive;
+
+        return [
+            'id' => 'active_loans',
+            'label' => "Active loans (max {$maxActive})",
+            'pass' => $pass,
+            'skipped' => false,
+            'actual' => (string) $activeCount,
+            'required' => 'Fewer than '.($maxActive + 1),
+            'detail' => $pass
+                ? "Has {$activeCount} active loan(s). Max allowed is {$maxActive}."
+                : "Has {$activeCount} active loan(s). Max allowed is {$maxActive}.",
+        ];
+    }
+
+    /**
+     * @return array{id: string, label: string, pass: bool, skipped: bool, actual: string, required: string, detail: string}
+     */
+    private function debtToSavingsCheck(Member $member, int $amountKobo, ?TenantSetting $settings): array
+    {
+        $maxRatio = (float) ($settings?->loan_max_debt_to_savings_ratio ?? 3.0);
+        $savingsKobo = $this->ledger->memberSavingsBalance($member);
+        $existingDebt = $this->totalOutstandingDebt($member);
+        $projectedDebt = $existingDebt + $amountKobo;
+        $actualRatio = $savingsKobo > 0 ? $projectedDebt / $savingsKobo : PHP_INT_MAX;
+        $pass = $actualRatio <= $maxRatio;
+
+        return [
+            'id' => 'debt_to_savings',
+            'label' => "Debt-to-savings ratio (max {$maxRatio}x)",
+            'pass' => $pass,
+            'skipped' => false,
+            'actual' => sprintf('%.2fx', $actualRatio),
+            'required' => sprintf('≤ %.2fx', $maxRatio),
+            'detail' => $pass
+                ? sprintf('Projected debt-to-savings ratio is %.2fx (max %.2fx).', $actualRatio, $maxRatio)
+                : sprintf('Projected debt-to-savings ratio of %.2fx exceeds max %.2fx.', $actualRatio, $maxRatio),
+        ];
+    }
+
+    public function countActiveLoans(Member $member): int
+    {
+        $conventionalCount = $member->loans()
+            ->whereIn('status', [LoanStatus::Active->value, LoanStatus::Disbursed->value, 'active', 'disbursed'])
+            ->count();
+
+        $murabahaCount = MurabahaFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->count();
+
+        $qardCount = QardHasanFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->count();
+
+        return $conventionalCount + $murabahaCount + $qardCount;
+    }
+
+    public function totalOutstandingDebt(Member $member): int
+    {
+        $conventionalDebt = (int) $member->loans()
+            ->whereIn('status', [LoanStatus::Active->value, LoanStatus::Disbursed->value, 'active', 'disbursed'])
+            ->sum('outstanding_kobo');
+
+        $murabahaDebt = (int) MurabahaFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->sum('outstanding_kobo');
+
+        $qardDebt = (int) QardHasanFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->sum('outstanding_kobo');
+
+        return $conventionalDebt + $murabahaDebt + $qardDebt;
     }
 
     /**

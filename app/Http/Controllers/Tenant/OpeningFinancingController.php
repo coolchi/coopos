@@ -8,6 +8,7 @@ use App\Models\FinancingImportBatch;
 use App\Models\IslamicFinancingProduct;
 use App\Models\TenantSetting;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -78,7 +79,7 @@ class OpeningFinancingController extends Controller
             'opening_date' => ['required', 'date'],
         ]);
 
-        $openingDate = Carbon::parse($request->opening_date)->startOfDay();
+        $openingDate = CarbonImmutable::parse($request->opening_date)->startOfDay();
         $file = $request->file('file');
         $path = $file->getRealPath();
         $filename = $file->getClientOriginalName();
@@ -91,11 +92,11 @@ class OpeningFinancingController extends Controller
             return back()->with('error', 'The CSV file is missing a header row.');
         }
 
-        $requiredColumns = ['membership_number', 'product', 'outstanding_amount'];
+        $requiredColumns = ['membership_number', 'product', 'outstanding_amount_kobo'];
         $alternates = [
             'membership_number' => ['member'],
-            'product' => ['product_name'],
-            'outstanding_amount' => ['outstanding'],
+            'product' => ['product_name', 'product_uuid', 'product_id'],
+            'outstanding_amount_kobo' => ['outstanding_kobo'],
         ];
 
         foreach ($requiredColumns as $col) {
@@ -111,7 +112,7 @@ class OpeningFinancingController extends Controller
             if (! $found) {
                 fclose($handle);
 
-                return back()->with('error', "CSV must include a {$col} column.");
+                return back()->with('error', "CSV must include a {$col} column (amounts in kobo).");
             }
         }
 
@@ -144,9 +145,12 @@ class OpeningFinancingController extends Controller
     public function template()
     {
         $csv = implode("\n", [
-            'membership_number,product,outstanding_amount,original_principal,tenure_months,remaining_months,start_date,guarantor_1,guarantor_2,guarantor_3,guarantor_4',
-            'M00123,Murabaha Loan,50000000,100000000,12,6,2026-01-01,M00456,M00789,,',
-            'M00234,Qard Hasan,25000000,30000000,12,8,2026-02-01,,,,',
+            'membership_number,product,outstanding_amount_kobo,original_principal_kobo,tenure_months,remaining_months,start_date,external_ref,guarantor_1,guarantor_2,guarantor_3,guarantor_4',
+            '# Amounts are in kobo (₦1 = 100 kobo). Example: 50000000 kobo = ₦500,000',
+            '# external_ref is optional but recommended to prevent duplicates if re-importing',
+            '# product can be the exact product name, UUID, or ID',
+            'M00123,Murabaha Loan,50000000,100000000,12,6,2026-01-01,OLD-MR-001,M00456,M00789,,',
+            'M00234,Qard Hasan,25000000,30000000,12,8,2026-02-01,OLD-QH-001,,,,',
         ])."\n";
 
         return response($csv, 200, [

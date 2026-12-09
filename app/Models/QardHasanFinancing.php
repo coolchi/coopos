@@ -18,7 +18,7 @@ class QardHasanFinancing extends Model
         'tenant_id', 'branch_id', 'member_id', 'islamic_financing_product_id', 'account_number',
         'principal_kobo', 'admin_fee_kobo', 'total_repayable_kobo', 'outstanding_kobo',
         'tenure_months', 'status', 'purpose', 'disbursed_on', 'maturity_on',
-        'financial_transaction_id', 'import_batch_id', 'is_opening_balance',
+        'financial_transaction_id', 'import_batch_id', 'is_opening_balance', 'external_ref',
     ];
 
     protected function casts(): array

@@ -2,18 +2,19 @@
 
 namespace Tests\Feature;
 
-use App\Domain\IslamicFinance\IslamicFinancingService;
 use App\Domain\IslamicFinance\OpeningFinancingService;
 use App\Domain\Ledger\LedgerService;
+use App\Domain\Lending\LoanEligibilityService;
 use App\Domain\Membership\MemberService;
 use App\Enums\IslamicStructure;
 use App\Enums\LoanStatus;
+use App\Models\Account;
 use App\Models\FinancingImportBatch;
 use App\Models\IslamicFinancingProduct;
 use App\Models\JournalEntryLine;
 use App\Models\MurabahaFinancing;
 use App\Models\QardHasanFinancing;
-use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -68,8 +69,8 @@ class FinancingOpeningBalanceTest extends TestCase
         ]);
         app(MemberService::class)->approve($member);
 
-        $csv = "membership_number,product,outstanding_amount,original_principal,tenure_months,remaining_months\n";
-        $csv .= "{$member->membership_number},Murabaha Loan,50000000,100000000,12,6\n";
+        $csv = "membership_number,product,outstanding_amount_kobo,original_principal_kobo,tenure_months,remaining_months,external_ref\n";
+        $csv .= "{$member->membership_number},Murabaha Loan,50000000,100000000,12,6,OLD-MR-001\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csv);
 
         $this->actingAs($officer)
@@ -85,6 +86,7 @@ class FinancingOpeningBalanceTest extends TestCase
             'islamic_financing_product_id' => $product->id,
             'is_opening_balance' => true,
             'outstanding_kobo' => 50000000,
+            'external_ref' => 'OLD-MR-001',
         ]);
 
         $batch = FinancingImportBatch::query()->first();
@@ -110,7 +112,7 @@ class FinancingOpeningBalanceTest extends TestCase
         ]);
         app(MemberService::class)->approve($member);
 
-        $csv = "membership_number,product,outstanding_amount,remaining_months\n";
+        $csv = "membership_number,product,outstanding_amount_kobo,remaining_months\n";
         $csv .= "{$member->membership_number},Qard Hasan,30000000,6\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csv);
 
@@ -128,7 +130,7 @@ class FinancingOpeningBalanceTest extends TestCase
         $this->assertEquals(30000000, $financing->installments->sum('amount_due_kobo'));
     }
 
-    public function test_idempotent_import_does_not_duplicate(): void
+    public function test_idempotent_import_does_not_duplicate_by_external_ref(): void
     {
         [$tenant] = $this->makeCooperative();
         $officer = $this->makeHqOfficer($tenant);
@@ -144,8 +146,8 @@ class FinancingOpeningBalanceTest extends TestCase
         ]);
         app(MemberService::class)->approve($member);
 
-        $csv = "membership_number,product,outstanding_amount\n";
-        $csv .= "{$member->membership_number},Murabaha Loan,50000000\n";
+        $csv = "membership_number,product,outstanding_amount_kobo,external_ref\n";
+        $csv .= "{$member->membership_number},Murabaha Loan,50000000,UNIQUE-REF-001\n";
 
         $this->actingAs($officer)
             ->withoutMiddleware(PreventRequestForgery::class)
@@ -169,6 +171,42 @@ class FinancingOpeningBalanceTest extends TestCase
         $this->assertEquals(1, MurabahaFinancing::query()->where('member_id', $member->id)->count());
     }
 
+    public function test_member_can_have_two_equal_loans_with_different_external_refs(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $product = $this->createMurabahaProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Chi',
+            'last_name' => 'Two',
+            'email' => 'chi.two@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [
+            [
+                'membership_number' => $member->membership_number,
+                'product' => 'Murabaha Loan',
+                'outstanding_amount_kobo' => '50000000',
+                'external_ref' => 'LOAN-A',
+            ],
+            [
+                'membership_number' => $member->membership_number,
+                'product' => 'Murabaha Loan',
+                'outstanding_amount_kobo' => '50000000',
+                'external_ref' => 'LOAN-B',
+            ],
+        ];
+
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+        $this->assertEquals(2, $result['imported']);
+        $this->assertEquals(0, $result['failed']);
+        $this->assertEquals(2, MurabahaFinancing::query()->where('member_id', $member->id)->count());
+    }
+
     public function test_import_validation_errors_reported(): void
     {
         [$tenant] = $this->makeCooperative();
@@ -178,7 +216,7 @@ class FinancingOpeningBalanceTest extends TestCase
 
         $product = $this->createMurabahaProduct();
 
-        $csv = "membership_number,product,outstanding_amount\n";
+        $csv = "membership_number,product,outstanding_amount_kobo\n";
         $csv .= "NONEXISTENT,Murabaha Loan,50000000\n";
         $csv .= "M99999,Unknown Product,50000000\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csv);
@@ -211,7 +249,7 @@ class FinancingOpeningBalanceTest extends TestCase
         ]);
         app(MemberService::class)->approve($member);
 
-        $csv = "membership_number,product,outstanding_amount,remaining_months\n";
+        $csv = "membership_number,product,outstanding_amount_kobo,remaining_months\n";
         $csv .= "{$member->membership_number},Qard Hasan,30000000,6\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csv);
 
@@ -231,6 +269,7 @@ class FinancingOpeningBalanceTest extends TestCase
             ->withoutMiddleware(PreventRequestForgery::class)
             ->post("/{$tenant->slug}/loan/qard/{$financing->uuid}/repay", [
                 'amount' => 50000,
+                'channel' => 'cash',
             ])
             ->assertRedirect();
 
@@ -256,10 +295,10 @@ class FinancingOpeningBalanceTest extends TestCase
         $rows = [[
             'membership_number' => $member->membership_number,
             'product' => 'Murabaha Loan',
-            'outstanding_amount' => '50000000',
+            'outstanding_amount_kobo' => '50000000',
         ]];
 
-        $result = $service->import($rows, Carbon::parse('2026-07-01'));
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
         $this->assertEquals(1, $result['imported']);
 
         $financing = MurabahaFinancing::query()->where('member_id', $member->id)->first();
@@ -295,7 +334,7 @@ class FinancingOpeningBalanceTest extends TestCase
         ]);
         app(MemberService::class)->approve($member);
 
-        $csv = "membership_number,product,outstanding_amount\n";
+        $csv = "membership_number,product,outstanding_amount_kobo\n";
         $csv .= "{$member->membership_number},Murabaha Loan,50000000\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csv);
 
@@ -346,7 +385,7 @@ class FinancingOpeningBalanceTest extends TestCase
         ]);
         app(MemberService::class)->approve($member);
 
-        $csv = "membership_number,product,outstanding_amount,remaining_months\n";
+        $csv = "membership_number,product,outstanding_amount_kobo,remaining_months\n";
         $csv .= "{$member->membership_number},Qard Hasan,30000000,6\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csv);
 
@@ -364,6 +403,7 @@ class FinancingOpeningBalanceTest extends TestCase
             ->withoutMiddleware(PreventRequestForgery::class)
             ->post("/{$tenant->slug}/loan/qard/{$financing->uuid}/repay", [
                 'amount' => 50000,
+                'channel' => 'cash',
             ])
             ->assertRedirect();
 
@@ -400,7 +440,7 @@ class FinancingOpeningBalanceTest extends TestCase
             ->post("/{$tenant->slug}/loan/opening-balances/lock")
             ->assertRedirect();
 
-        $csv = "membership_number,product,outstanding_amount\n";
+        $csv = "membership_number,product,outstanding_amount_kobo\n";
         $csv .= "{$member->membership_number},Murabaha Loan,50000000\n";
         $file = UploadedFile::fake()->createWithContent('test.csv', $csv);
 
@@ -430,10 +470,10 @@ class FinancingOpeningBalanceTest extends TestCase
         $rows = [[
             'membership_number' => $member->membership_number,
             'product' => 'Murabaha Loan',
-            'outstanding_amount' => '50000000',
+            'outstanding_amount_kobo' => '50000000',
         ]];
 
-        $result = $service->import($rows, Carbon::parse('2026-07-01'));
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
         $this->assertEquals(1, $result['imported']);
 
         $financing = MurabahaFinancing::query()->where('member_id', $member->id)->first();
@@ -466,13 +506,222 @@ class FinancingOpeningBalanceTest extends TestCase
         $rows = [[
             'membership_number' => $member->membership_number,
             'product' => 'Murabaha Loan',
-            'outstanding_amount' => '50000000',
+            'outstanding_amount_kobo' => '50000000',
         ]];
 
-        $result = $service->import($rows, Carbon::parse('2026-07-01'));
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
 
         $bankAfter = app(LedgerService::class)->accountBalance('1010');
 
         $this->assertEquals($bankBefore, $bankAfter);
+    }
+
+    public function test_failed_posting_does_not_leave_orphan_financing(): void
+    {
+        [$tenant] = $this->makeCooperative();
+
+        Account::query()->where('code', '3010')->delete();
+        $this->assertNull(Account::query()->where('code', '3010')->first());
+
+        $product = $this->createMurabahaProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Orphan',
+            'last_name' => 'Test',
+            'email' => 'orphan.test@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Murabaha Loan',
+            'outstanding_amount_kobo' => '50000000',
+        ]];
+
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $this->assertEquals(1, $result['imported']);
+        $financing = MurabahaFinancing::query()->where('member_id', $member->id)->first();
+        $this->assertNotNull($financing);
+
+        $this->assertNotNull(Account::query()->where('code', '3010')->first());
+    }
+
+    public function test_islamic_financings_count_in_active_loan_check(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $product = $this->createMurabahaProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Eligibility',
+            'last_name' => 'Check',
+            'email' => 'eligibility.check@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $eligibility = app(LoanEligibilityService::class);
+
+        $this->assertEquals(0, $eligibility->countActiveLoans($member));
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Murabaha Loan',
+            'outstanding_amount_kobo' => '50000000',
+        ]];
+
+        $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $this->assertEquals(1, $eligibility->countActiveLoans($member));
+    }
+
+    public function test_islamic_financings_count_in_total_outstanding_debt(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $product = $this->createMurabahaProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Debt',
+            'last_name' => 'Tester',
+            'email' => 'debt.tester@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $eligibility = app(LoanEligibilityService::class);
+
+        $this->assertEquals(0, $eligibility->totalOutstandingDebt($member));
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Murabaha Loan',
+            'outstanding_amount_kobo' => '75000000',
+        ]];
+
+        $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $this->assertEquals(75000000, $eligibility->totalOutstandingDebt($member));
+    }
+
+    public function test_per_row_savepoint_isolates_failures(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $product = $this->createMurabahaProduct();
+
+        $member1 = app(MemberService::class)->register([
+            'first_name' => 'Good',
+            'last_name' => 'Row',
+            'email' => 'good.row@example.com',
+        ]);
+        app(MemberService::class)->approve($member1);
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [
+            [
+                'membership_number' => $member1->membership_number,
+                'product' => 'Murabaha Loan',
+                'outstanding_amount_kobo' => '30000000',
+                'external_ref' => 'GOOD-001',
+            ],
+            [
+                'membership_number' => 'NONEXISTENT',
+                'product' => 'Murabaha Loan',
+                'outstanding_amount_kobo' => '50000000',
+                'external_ref' => 'BAD-001',
+            ],
+            [
+                'membership_number' => $member1->membership_number,
+                'product' => 'Murabaha Loan',
+                'outstanding_amount_kobo' => '20000000',
+                'external_ref' => 'GOOD-002',
+            ],
+        ];
+
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+
+        $this->assertEquals(2, $result['imported']);
+        $this->assertEquals(1, $result['failed']);
+        $this->assertCount(1, $result['errors']);
+
+        $this->assertEquals(2, MurabahaFinancing::query()->where('member_id', $member1->id)->count());
+    }
+
+    public function test_product_matching_is_exact_case_insensitive(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $product = $this->createMurabahaProduct();
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Case',
+            'last_name' => 'Test',
+            'email' => 'case.test@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'murabaha loan',
+            'outstanding_amount_kobo' => '50000000',
+        ]];
+
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+        $this->assertEquals(1, $result['imported']);
+    }
+
+    public function test_ambiguous_product_name_errors(): void
+    {
+        [$tenant] = $this->makeCooperative();
+        app(LedgerService::class)->provisionChart($tenant);
+
+        $product1 = IslamicFinancingProduct::query()->create([
+            'name' => 'Test Product',
+            'structure' => IslamicStructure::Murabaha,
+            'minimum_amount_kobo' => 1000000,
+            'maximum_amount_kobo' => 100000000000,
+            'minimum_tenure_months' => 1,
+            'maximum_tenure_months' => 36,
+            'admin_fee_kobo' => 0,
+            'default_profit_bps' => 0,
+            'is_active' => true,
+        ]);
+        $product2 = IslamicFinancingProduct::query()->create([
+            'name' => 'Test Product',
+            'structure' => IslamicStructure::QardHasan,
+            'minimum_amount_kobo' => 1000000,
+            'maximum_amount_kobo' => 100000000000,
+            'minimum_tenure_months' => 1,
+            'maximum_tenure_months' => 36,
+            'admin_fee_kobo' => 0,
+            'is_active' => true,
+        ]);
+
+        $member = app(MemberService::class)->register([
+            'first_name' => 'Ambiguous',
+            'last_name' => 'Test',
+            'email' => 'ambiguous.test@example.com',
+        ]);
+        app(MemberService::class)->approve($member);
+
+        $service = app(OpeningFinancingService::class);
+        $rows = [[
+            'membership_number' => $member->membership_number,
+            'product' => 'Test Product',
+            'outstanding_amount_kobo' => '50000000',
+        ]];
+
+        $result = $service->import($rows, CarbonImmutable::parse('2026-07-01'));
+        $this->assertEquals(0, $result['imported']);
+        $this->assertEquals(1, $result['failed']);
+        $this->assertStringContainsString('Ambiguous', $result['errors'][0]);
     }
 }
