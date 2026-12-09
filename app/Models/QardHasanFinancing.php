@@ -18,7 +18,7 @@ class QardHasanFinancing extends Model
         'tenant_id', 'branch_id', 'member_id', 'islamic_financing_product_id', 'account_number',
         'principal_kobo', 'admin_fee_kobo', 'total_repayable_kobo', 'outstanding_kobo',
         'tenure_months', 'status', 'purpose', 'disbursed_on', 'maturity_on',
-        'financial_transaction_id',
+        'financial_transaction_id', 'import_batch_id', 'is_opening_balance', 'external_ref',
     ];
 
     protected function casts(): array
@@ -27,6 +27,7 @@ class QardHasanFinancing extends Model
             'status' => LoanStatus::class,
             'disbursed_on' => 'date',
             'maturity_on' => 'date',
+            'is_opening_balance' => 'boolean',
         ];
     }
 
@@ -43,5 +44,10 @@ class QardHasanFinancing extends Model
     public function installments(): HasMany
     {
         return $this->hasMany(QardHasanInstallment::class);
+    }
+
+    public function importBatch(): BelongsTo
+    {
+        return $this->belongsTo(FinancingImportBatch::class, 'import_batch_id');
     }
 }

@@ -285,7 +285,7 @@ class IslamicFinanceController extends Controller
 
         return [
             'amount' => naira_to_kobo($data['amount']),
-            'channel' => $data['channel'] ?: 'cash',
+            'channel' => $data['channel'] ?? 'cash',
             'posted_at' => ! empty($data['paid_on']) ? Carbon::parse($data['paid_on'])->endOfDay() : now(),
         ];
     }

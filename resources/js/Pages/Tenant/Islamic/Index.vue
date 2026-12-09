@@ -230,6 +230,7 @@ const repayAction = computed(() => {
         <PageHeader eyebrow="Lending" title="Loans">
             <template #actions>
                 <AppButton v-if="can('products.view')" :href="`${base}/products`" variant="secondary">Products</AppButton>
+                <AppButton v-if="can('islamic.view')" :href="`${loanBase}/opening-balances`" variant="secondary">Opening Balances</AppButton>
                 <AppButton v-if="can('islamic.manage')" type="button" variant="secondary" :disabled="!qardProducts.length" @click="qardOpen = true">New Qard Hasan</AppButton>
                 <AppButton v-if="can('islamic.manage')" type="button" variant="gold" :disabled="!murabahaProducts.length" @click="murabahaOpen = true">New Murabaha</AppButton>
             </template>
