@@ -5,10 +5,13 @@ namespace App\Domain\Lending;
 use App\Domain\Ledger\LedgerService;
 use App\Enums\ContributionBucket;
 use App\Enums\ContributionFrequency;
+use App\Enums\LoanStatus;
 use App\Models\Contribution;
 use App\Models\ContributionProduct;
 use App\Models\MeetingAttendance;
 use App\Models\Member;
+use App\Models\MurabahaFinancing;
+use App\Models\QardHasanFinancing;
 use App\Models\TenantSetting;
 use App\Support\FiscalPeriod;
 use Illuminate\Support\Collection;
@@ -76,6 +79,62 @@ class LoanEligibilityService
             'amount_kobo' => $amountKobo,
             'checks' => $checks,
         ];
+    }
+
+    /**
+     * Count active conventional loans for a member.
+     * Does NOT include Islamic financings - those are counted separately per type.
+     */
+    public function countActiveConventionalLoans(Member $member): int
+    {
+        return $member->loans()
+            ->whereIn('status', [LoanStatus::Active->value, LoanStatus::Disbursed->value, 'active', 'disbursed'])
+            ->count();
+    }
+
+    /**
+     * Count active Murabaha financings for a member.
+     */
+    public function countActiveMurabaha(Member $member): int
+    {
+        return MurabahaFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->count();
+    }
+
+    /**
+     * Count active Qard Hasan financings for a member.
+     */
+    public function countActiveQardHasan(Member $member): int
+    {
+        return QardHasanFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->count();
+    }
+
+    /**
+     * Total outstanding debt across all financing types.
+     * Used for debt-to-savings ratio calculations.
+     */
+    public function totalOutstandingDebt(Member $member): int
+    {
+        $conventionalDebt = (int) $member->loans()
+            ->whereIn('status', [LoanStatus::Active->value, LoanStatus::Disbursed->value, 'active', 'disbursed'])
+            ->sum('outstanding_kobo');
+
+        $murabahaDebt = (int) MurabahaFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->sum('outstanding_kobo');
+
+        $qardDebt = (int) QardHasanFinancing::query()
+            ->where('member_id', $member->id)
+            ->whereIn('status', [LoanStatus::Active, LoanStatus::Disbursed])
+            ->sum('outstanding_kobo');
+
+        return $conventionalDebt + $murabahaDebt + $qardDebt;
     }
 
     /**

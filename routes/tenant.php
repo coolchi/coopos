@@ -19,6 +19,7 @@ use App\Http\Controllers\Tenant\JournalController;
 use App\Http\Controllers\Tenant\LoanController;
 use App\Http\Controllers\Tenant\MemberController;
 use App\Http\Controllers\Tenant\OpeningBalanceController;
+use App\Http\Controllers\Tenant\OpeningFinancingController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ReportController;
 use App\Http\Controllers\Tenant\SettingsController;
@@ -131,6 +132,14 @@ Route::middleware(['tenant', 'auth'])->group(function () {
                 Route::post('/murabaha/{financing}/repay', [IslamicFinanceController::class, 'repayMurabaha'])->name('murabaha.repay');
             });
             Route::post('/shariah', [IslamicFinanceController::class, 'storeShariahApproval'])->middleware('can:islamic.approve')->name('shariah.store');
+            Route::get('/opening-balances', [OpeningFinancingController::class, 'index'])->middleware('can:islamic.view')->name('opening.index');
+            Route::middleware('can:islamic.import')->group(function () {
+                Route::get('/opening-balances/template', [OpeningFinancingController::class, 'template'])->name('opening.template');
+                Route::post('/opening-balances', [OpeningFinancingController::class, 'store'])->name('opening.store');
+                Route::post('/opening-balances/{batch}/reverse', [OpeningFinancingController::class, 'reverse'])->name('opening.reverse');
+                Route::post('/opening-balances/lock', [OpeningFinancingController::class, 'lock'])->name('opening.lock');
+            });
+            Route::post('/opening-balances/unlock', [OpeningFinancingController::class, 'unlock'])->middleware('can:settings.manage')->name('opening.unlock');
         });
         Route::any('/islamic/{path?}', function (string $tenant, ?string $path = null) {
             $target = tenant_path('loan'.($path ? '/'.$path : ''));

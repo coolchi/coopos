@@ -27,6 +27,7 @@ final class StandardChart
             ['code' => '2220', 'name' => 'Profit Share Payable', 'type' => AccountType::Liability, 'sort' => 40],
 
             ['code' => '3000', 'name' => 'Member Shares', 'type' => AccountType::Equity, 'sort' => 10],
+            ['code' => '3010', 'name' => 'Opening Balance Equity', 'type' => AccountType::Equity, 'sort' => 15],
             ['code' => '3100', 'name' => 'Retained Earnings', 'type' => AccountType::Equity, 'sort' => 20],
             ['code' => '3200', 'name' => 'Reserve Fund', 'type' => AccountType::Equity, 'sort' => 30],
 
