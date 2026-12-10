@@ -1,15 +1,15 @@
 <script setup>
-import { computed, watch } from 'vue';
+import { watch } from 'vue';
 import { useForm, usePage } from '@inertiajs/vue3';
 import Modal from './Modal.vue';
 import FormField from './FormField.vue';
 import AppButton from './AppButton.vue';
+import MemberPicker from './MemberPicker.vue';
 
 const props = defineProps({
     show: { type: Boolean, default: false },
     branches: { type: Array, default: () => [] },
     states: { type: Array, default: () => [] },
-    introducers: { type: Array, default: () => [] },
     locked_branch: { type: Boolean, default: false },
     default_branch_uuid: { type: String, default: '' },
 });
@@ -43,11 +43,6 @@ watch(() => props.show, (open) => {
     form.password = 'Password1';
 });
 
-const introducerOptions = computed(() => (props.introducers || []).map((m) => ({
-    uuid: m.uuid,
-    name: `${m.first_name} ${m.last_name} (${m.membership_number})`,
-})));
-
 const save = () => form.post(`${base}/members`, {
     onSuccess: () => emit('close'),
 });
@@ -80,10 +75,10 @@ const save = () => form.post(`${base}/members`, {
                         <AppSelect v-model="form.branch_uuid" :options="branches" option-value="uuid" option-label="name" required />
                     </FormField>
                     <FormField label="Introducer">
-                        <AppSelect v-model="form.introducer_uuid" :options="introducerOptions" option-value="uuid" option-label="name" placeholder="None" />
+                        <MemberPicker v-model="form.introducer_uuid" placeholder="None" />
                     </FormField>
                     <FormField label="Guarantor">
-                        <AppSelect v-model="form.guarantor_uuid" :options="introducerOptions" option-value="uuid" option-label="name" placeholder="None" />
+                        <MemberPicker v-model="form.guarantor_uuid" placeholder="None" status="active" />
                     </FormField>
                     <FormField label="Address" class="sm:col-span-2"><input v-model="form.address" :class="input"></FormField>
                     <FormField label="State">

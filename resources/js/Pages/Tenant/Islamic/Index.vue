@@ -11,6 +11,7 @@ import ConfirmModal from '../../../Components/ConfirmModal.vue';
 import AmountInput from '../../../Components/AmountInput.vue';
 import RepaymentModal from '../../../Components/RepaymentModal.vue';
 import LoanEligibilityChecklist from '../../../Components/LoanEligibilityChecklist.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { computed, ref } from 'vue';
 import { Link, useForm, usePage } from '@inertiajs/vue3';
 import { useLoanEligibility } from '../../../composables/useLoanEligibility';
@@ -20,7 +21,6 @@ const props = defineProps({
     products: Array,
     qard: Array,
     murabaha: Array,
-    members: Array,
     kpis: { type: Object, default: () => ({}) },
 });
 const page = usePage();
@@ -335,7 +335,7 @@ const repayAction = computed(() => {
             <form class="space-y-4" @submit.prevent="submitQard">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <FormField label="Member" :error="qardForm.errors.member_uuid">
-                        <AppSelect v-model="qardForm.member_uuid" placeholder="Select member" :options="members" option-value="uuid" variant="outline" required />
+                        <MemberPicker v-model="qardForm.member_uuid" placeholder="Select member" status="active" />
                     </FormField>
                     <FormField label="Product" :error="qardForm.errors.product_uuid">
                         <AppSelect v-model="qardForm.product_uuid" placeholder="Select product" :options="qardProducts" option-value="uuid" option-label="name" variant="outline" required />
@@ -367,7 +367,7 @@ const repayAction = computed(() => {
             <form class="space-y-4" @submit.prevent="submitMurabaha">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <FormField label="Member" :error="murabahaForm.errors.member_uuid">
-                        <AppSelect v-model="murabahaForm.member_uuid" placeholder="Select member" :options="members" option-value="uuid" variant="outline" required />
+                        <MemberPicker v-model="murabahaForm.member_uuid" placeholder="Select member" status="active" />
                     </FormField>
                     <FormField label="Product" :error="murabahaForm.errors.product_uuid">
                         <AppSelect v-model="murabahaForm.product_uuid" placeholder="Select product" :options="murabahaProducts" option-value="uuid" option-label="name" variant="outline" required />

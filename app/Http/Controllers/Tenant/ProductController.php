@@ -8,13 +8,11 @@ use App\Enums\ContributionFrequency;
 use App\Enums\FinanceMode;
 use App\Enums\InterestMethod;
 use App\Enums\IslamicStructure;
-use App\Enums\MemberStatus;
 use App\Enums\ShariahStatus;
 use App\Http\Controllers\Controller;
 use App\Models\ContributionProduct;
 use App\Models\IslamicFinancingProduct;
 use App\Models\LoanProduct;
-use App\Models\Member;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -43,8 +41,6 @@ class ProductController extends Controller
                 'islamic' => $items->where('kind', 'islamic')->count(),
             ],
             'kinds' => $this->kindOptions($tenant->offersConventional(), $tenant->offersIslamic()),
-            'members' => Member::query()->where('status', MemberStatus::Active)->orderBy('first_name')
-                ->get(['uuid', 'first_name', 'last_name', 'membership_number']),
             'savings_products' => ContributionController::paymentProductOptions(),
             'buckets' => collect(ContributionBucket::cases())->map(fn (ContributionBucket $b) => [
                 'value' => $b->value,

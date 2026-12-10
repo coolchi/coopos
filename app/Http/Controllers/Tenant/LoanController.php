@@ -70,7 +70,6 @@ class LoanController extends Controller
                     'tenure' => $a->tenure_months,
                     'status' => $a->status->value,
                 ]),
-            'members' => Member::query()->where('status', 'active')->orderBy('first_name')->get(),
             'products' => LoanProduct::query()->where('is_active', true)->get(),
         ]);
     }

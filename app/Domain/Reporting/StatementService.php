@@ -108,6 +108,12 @@ class StatementService
         [$start, $end] = FiscalYearContext::between();
         [$from, $to] = FiscalYearContext::betweenDates();
 
+        $memberCounts = Member::query()
+            ->selectRaw('count(*) as total')
+            ->selectRaw("sum(case when status = 'active' then 1 else 0 end) as active_total")
+            ->selectRaw('sum(case when created_at between ? and ? then 1 else 0 end) as new_total', [$start, $end])
+            ->first();
+
         $loans = Loan::query()->whereIn('status', ['active', 'disbursed']);
         FiscalYearContext::constrainDateOrCreated($loans, 'disbursed_on');
 
@@ -117,14 +123,18 @@ class StatementService
         $murabaha = MurabahaFinancing::query()->where('status', 'active');
         FiscalYearContext::constrainDateOrCreated($murabaha, 'disbursed_on');
 
+        $financing = [
+            'loans_outstanding_kobo' => (int) (clone $loans)->sum('outstanding_kobo'),
+            'qard_outstanding_kobo' => (int) (clone $qard)->sum('outstanding_kobo'),
+            'murabaha_outstanding_kobo' => (int) (clone $murabaha)->sum('outstanding_kobo'),
+        ];
+
         return [
-            'members' => Member::query()->count(),
-            'active_members' => Member::query()->where('status', 'active')->count(),
-            'new_members' => Member::query()->whereBetween('created_at', [$start, $end])->count(),
+            'members' => (int) ($memberCounts->total ?? 0),
+            'active_members' => (int) ($memberCounts->active_total ?? 0),
+            'new_members' => (int) ($memberCounts->new_total ?? 0),
             'savings_kobo' => (int) Contribution::query()->whereBetween('paid_on', [$from, $to])->sum('amount_kobo'),
-            'loans_outstanding_kobo' => (int) $loans->sum('outstanding_kobo'),
-            'qard_outstanding_kobo' => (int) $qard->sum('outstanding_kobo'),
-            'murabaha_outstanding_kobo' => (int) $murabaha->sum('outstanding_kobo'),
+            ...$financing,
             'overdue_loans' => Loan::query()
                 ->whereHas('repayments', fn ($q) => $q->where('status', 'pending')->whereDate('due_on', '<', now())->whereBetween('due_on', [$from, $to]))
                 ->count(),

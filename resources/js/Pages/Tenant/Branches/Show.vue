@@ -28,11 +28,6 @@ const props = defineProps({
     can_manage: Boolean,
     can_login_as: { type: Boolean, default: false },
     products: { type: Array, default: () => [] },
-    required_products: { type: Array, default: () => [] },
-    member_plans: { type: Object, default: () => ({}) },
-    member_paid: { type: Object, default: () => ({}) },
-    member_facilities: { type: Object, default: () => ({}) },
-    member_options: { type: Array, default: () => [] },
 });
 const page = usePage();
 const { can } = useCan();
@@ -320,12 +315,7 @@ const confirmStatusChange = () => {
 
         <RecordPaymentModal
             :show="payOpen"
-            :members="member_options"
             :products="products"
-            :required_products="required_products"
-            :member_plans="member_plans"
-            :member_paid="member_paid"
-            :member_facilities="member_facilities"
             @close="payOpen = false"
         />
 

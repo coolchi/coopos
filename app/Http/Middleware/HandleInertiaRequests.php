@@ -82,8 +82,8 @@ class HandleInertiaRequests extends Middleware
                 'name' => PlatformSetting::get('platform_name', config('coopos.name')),
                 'home' => Tenancy::centralUrl('/platform'),
             ],
-            'navCounts' => $this->navCounts($user, $request),
-            'notifications' => $this->notificationsPayload($user),
+            'navCounts' => fn () => $this->navCounts($user, $request),
+            'notifications' => fn () => $this->notificationsPayload($user),
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),

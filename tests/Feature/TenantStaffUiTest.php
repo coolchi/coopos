@@ -594,7 +594,7 @@ class TenantStaffUiTest extends TestCase
         $this->actingAs($officer)
             ->get("/{$tenant->slug}/contributions/enrollments")
             ->assertOk()
-            ->assertInertia(fn ($page) => $page->component('Tenant/Savings/Enrollments'));
+            ->assertInertia(fn ($page) => $page->component('Tenant/Savings/Enrollments', false));
 
         $this->actingAs($officer)
             ->withoutMiddleware($csrf)
@@ -610,12 +610,18 @@ class TenantStaffUiTest extends TestCase
             ->get("/{$tenant->slug}/contributions")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
+                ->component('Tenant/Savings/Contributions', false)
                 ->where('tab', 'summary')
                 ->has('columns')
                 ->has('rows')
-                ->has('required_products')
-                ->has("member_plans.{$member->uuid}", 1)
+                ->missing('required_products')
+                ->missing('member_plans')
             );
+
+        $this->actingAs($officer)
+            ->getJson("/{$tenant->slug}/contributions/member-catalog?member={$member->uuid}")
+            ->assertOk()
+            ->assertJsonCount(1, 'member_plans');
 
         $this->actingAs($officer)
             ->withoutMiddleware($csrf)

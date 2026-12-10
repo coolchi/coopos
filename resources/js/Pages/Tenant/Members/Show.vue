@@ -7,6 +7,7 @@ import EmptyState from '../../../Components/EmptyState.vue';
 import Pagination from '../../../Components/Pagination.vue';
 import StatCard from '../../../Components/StatCard.vue';
 import RecordPaymentModal from '../../../Components/RecordPaymentModal.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import { useCan } from '../../../composables/useCan';
@@ -17,12 +18,7 @@ const props = defineProps({
     branches: Array,
     locked_branch: Boolean,
     products: { type: Array, default: () => [] },
-    required_products: { type: Array, default: () => [] },
-    member_plans: { type: Object, default: () => ({}) },
-    member_paid: { type: Object, default: () => ({}) },
-    member_facilities: { type: Object, default: () => ({}) },
     kpis: { type: Object, default: () => ({}) },
-    introducers: { type: Array, default: () => [] },
     monipay_configured: { type: Boolean, default: false },
 });
 const payOpen = ref(false);
@@ -67,16 +63,6 @@ const hasFinancing = computed(() => Boolean(
 ));
 
 const dash = (value) => value || '—';
-const introducerOptions = computed(() => (props.introducers || []).map((m) => ({
-    uuid: m.uuid,
-    name: `${m.first_name} ${m.last_name} (${m.membership_number})`,
-})));
-
-const assignedGuarantorUuids = computed(() => (props.member.guarantors || []).map((g) => g.member_uuid));
-
-const guarantorOptions = computed(() => introducerOptions.value.filter(
-    (m) => ! assignedGuarantorUuids.value.includes(m.uuid),
-));
 
 const addGuarantor = () => {
     if (! guarantorForm.guarantor_uuid) {
@@ -188,7 +174,7 @@ const removeGuarantor = (uuid) => {
                                     <AppSelect v-model="form.branch_uuid" :options="branches" option-value="uuid" option-label="name" variant="outline" :disabled="locked_branch" />
                                 </FormField>
                                 <FormField label="Introducer">
-                                    <AppSelect v-model="form.introducer_uuid" :options="introducerOptions" option-value="uuid" option-label="name" placeholder="None" variant="outline" />
+                                    <MemberPicker v-model="form.introducer_uuid" placeholder="None" :exclude="member.uuid" />
                                 </FormField>
                                 <FormField label="NIN" :error="form.errors.nin">
                                     <input v-model="form.nin" maxlength="11" inputmode="numeric" autocomplete="off" placeholder="11 digits" :class="input">
@@ -310,13 +296,11 @@ const removeGuarantor = (uuid) => {
                     </ul>
                     <form v-if="can('members.update')" class="mt-3 space-y-2" @submit.prevent="addGuarantor">
                         <FormField label="Add guarantor" :error="guarantorForm.errors.guarantor_uuid">
-                            <AppSelect
+                            <MemberPicker
                                 v-model="guarantorForm.guarantor_uuid"
-                                :options="guarantorOptions"
-                                option-value="uuid"
-                                option-label="name"
                                 placeholder="Choose a member"
-                                variant="outline"
+                                status="active"
+                                :exclude="member.uuid"
                             />
                         </FormField>
                         <AppButton type="submit" variant="secondary" class="w-full" :disabled="guarantorForm.processing || !guarantorForm.guarantor_uuid">
@@ -409,10 +393,6 @@ const removeGuarantor = (uuid) => {
         <RecordPaymentModal
             :show="payOpen"
             :products="products"
-            :required_products="required_products"
-            :member_plans="member_plans"
-            :member_paid="member_paid"
-            :member_facilities="member_facilities"
             :member-uuid="member.uuid"
             :member-name="member.name"
             @close="payOpen = false"

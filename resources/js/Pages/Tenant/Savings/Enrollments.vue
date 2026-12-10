@@ -9,6 +9,7 @@ import Modal from '../../../Components/Modal.vue';
 import ConfirmModal from '../../../Components/ConfirmModal.vue';
 import AmountInput from '../../../Components/AmountInput.vue';
 import AppSelect from '../../../Components/AppSelect.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import { parseAmount } from '../../../money';
@@ -26,9 +27,8 @@ const props = defineProps({
     branches: { type: Array, default: () => [] },
     can_filter_branches: { type: Boolean, default: false },
     needs_branch: { type: Boolean, default: false },
-    members: Array,
+    active_member_count: { type: Number, default: 0 },
     products: Array,
-    member_plans: { type: Object, default: () => ({}) },
 });
 
 const page = usePage();
@@ -62,13 +62,9 @@ const branchOptions = computed(() => (props.branches || []).map((b) => ({
 
 const showBranchFilter = computed(() => props.can_filter_branches && branchOptions.value.length > 0);
 
-const filterMemberOptions = computed(() => [
-    { value: '', label: 'All members' },
-    ...(props.members || []).map((m) => ({
-        value: m.uuid,
-        label: `${m.first_name} ${m.last_name} · ${m.membership_number}`,
-    })),
-]);
+const selectedMemberPlans = ref([]);
+const selectedMemberLabelName = ref('');
+const catalogLoading = ref(false);
 
 const reload = (overrides = {}) => {
     router.get(`${base}/contributions/enrollments`, {
@@ -112,25 +108,37 @@ const productLine = (product, enrollment = null) => {
     };
 };
 
-const buildProductLines = (memberUuid = '') => {
-    const plans = memberUuid ? (props.member_plans?.[memberUuid] || []) : [];
-    const byUuid = Object.fromEntries(plans.map((plan) => [plan.uuid, plan]));
+const buildProductLines = (plans = []) => {
+    const byUuid = Object.fromEntries((plans || []).map((plan) => [plan.uuid, plan]));
 
     return (props.products || []).map((product) => productLine(product, byUuid[product.uuid] || null));
 };
 
 const form = useForm({
     member_uuid: '',
-    member_uuids: [],
     enroll_all: false,
     products: [],
 });
 
-const memberOptions = computed(() => (props.members || []).map((m) => ({
-    uuid: m.uuid,
-    name: `${m.first_name} ${m.last_name}`,
-    membership_number: m.membership_number,
-})));
+const fetchMemberPlans = async (memberUuid) => {
+    if (!memberUuid) {
+        selectedMemberPlans.value = [];
+        selectedMemberLabelName.value = '';
+        return;
+    }
+    catalogLoading.value = true;
+    try {
+        const response = await fetch(`${base}/contributions/member-catalog?member=${memberUuid}`, {
+            headers: { Accept: 'application/json' },
+        });
+        const data = await response.json();
+        selectedMemberPlans.value = data.member_plans || [];
+    } catch (e) {
+        selectedMemberPlans.value = [];
+    } finally {
+        catalogLoading.value = false;
+    }
+};
 
 const requiredProducts = computed(() => form.products.filter((line) => line.is_required && ! line.amount_is_fixed));
 const optionalProducts = computed(() => form.products.filter((line) => ! line.is_required));
@@ -147,16 +155,15 @@ const memberHasEnrollments = computed(() => {
     if (form.enroll_all || ! form.member_uuid) {
         return false;
     }
-    return (props.member_plans?.[form.member_uuid] || []).length > 0;
+    return selectedMemberPlans.value.length > 0;
 });
 
 const selectedMemberLabel = computed(() => {
     if (form.enroll_all) {
-        const total = (props.members || []).length;
+        const total = props.active_member_count || 0;
         return `all ${total} active ${total === 1 ? 'member' : 'members'}`;
     }
-    const member = memberOptions.value.find((m) => m.uuid === form.member_uuid);
-    return member ? `${member.name} (${member.membership_number})` : 'the selected member';
+    return selectedMemberLabelName.value || 'the selected member';
 });
 
 const enrollConfirmMessage = computed(() => {
@@ -181,27 +188,37 @@ watch(enrollOpen, (open) => {
     }
     form.clearErrors();
     form.member_uuid = '';
-    form.member_uuids = [];
     form.enroll_all = false;
+    selectedMemberPlans.value = [];
+    selectedMemberLabelName.value = '';
     form.products = buildProductLines();
 });
 
-watch(() => form.member_uuid, (uuid) => {
+watch(() => form.member_uuid, async (uuid) => {
     if (! enrollOpen.value || form.enroll_all) {
         return;
     }
-    form.products = buildProductLines(uuid || '');
+    await fetchMemberPlans(uuid || '');
+    form.products = buildProductLines(selectedMemberPlans.value);
 });
+
+const onEnrollMemberSelected = (member) => {
+    selectedMemberLabelName.value = member
+        ? `${member.name} (${member.membership_number})`
+        : '';
+};
 
 const setScope = (all) => {
     form.enroll_all = all;
     if (all) {
         form.member_uuid = '';
+        selectedMemberPlans.value = [];
+        selectedMemberLabelName.value = '';
         form.clearErrors('member_uuid');
         form.products = buildProductLines();
         return;
     }
-    form.products = buildProductLines(form.member_uuid || '');
+    form.products = buildProductLines(selectedMemberPlans.value);
 };
 
 const toggleOptional = (line) => {
@@ -251,14 +268,14 @@ const confirmEnroll = () => {
         amount: parseAmount(line.amount) || 0,
     }));
 
-    form.member_uuids = form.enroll_all ? (props.members || []).map((m) => m.uuid) : [];
     if (form.enroll_all) {
         form.member_uuid = '';
     }
 
     form.transform((data) => ({
         member_uuid: data.enroll_all ? undefined : data.member_uuid,
-        member_uuids: data.enroll_all ? data.member_uuids : undefined,
+        enroll_all: data.enroll_all || undefined,
+        branch_uuid: data.enroll_all ? (props.branch?.uuid || undefined) : undefined,
         products,
     })).post(`${base}/contributions/enroll`, {
         onSuccess: () => {
@@ -346,11 +363,11 @@ const confirmRemove = () => {
 
             <div class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
                 <div v-if="!needs_branch" class="w-full sm:w-64">
-                    <AppSelect
+                    <MemberPicker
                         :model-value="memberFilter"
-                        :options="filterMemberOptions"
+                        placeholder="All members"
+                        status="active"
                         size="sm"
-                        searchable
                         @update:model-value="onMemberFilter"
                     />
                 </div>
@@ -570,22 +587,21 @@ const confirmRemove = () => {
                 </div>
 
                 <FormField v-if="!form.enroll_all" label="Member" :error="form.errors.member_uuid">
-                    <AppSelect
+                    <MemberPicker
                         v-model="form.member_uuid"
                         placeholder="Search or select a member"
-                        :options="memberOptions"
-                        option-value="uuid"
-                        option-label="name"
-                        :required="!form.enroll_all"
-                        searchable
-                        variant="outline"
+                        status="active"
+                        @member-selected="onEnrollMemberSelected"
                     />
                 </FormField>
-                <p v-if="!form.enroll_all && memberHasEnrollments" class="rounded-2xl bg-teal-50 px-4 py-3 text-sm text-teal-950">
+                <p v-if="catalogLoading" class="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                    Loading current mandates...
+                </p>
+                <p v-else-if="!form.enroll_all && memberHasEnrollments" class="rounded-2xl bg-teal-50 px-4 py-3 text-sm text-teal-950">
                     Current mandates loaded. Change amounts or optional products, then continue to update.
                 </p>
                 <p v-else-if="form.enroll_all" class="rounded-2xl bg-teal-50 px-4 py-3 text-sm text-teal-950">
-                    This will add mandates for <span class="font-semibold">{{ members.length }}</span> active {{ members.length === 1 ? 'member' : 'members' }} on the selected products.
+                    This will add mandates for <span class="font-semibold">{{ active_member_count }}</span> active {{ active_member_count === 1 ? 'member' : 'members' }} on the selected products.
                 </p>
             </section>
 

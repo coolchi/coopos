@@ -175,7 +175,6 @@ class ReportController extends Controller
 
     public function statement(Request $request, StatementService $statements)
     {
-        $members = Member::query()->orderBy('first_name')->get(['uuid', 'first_name', 'last_name', 'membership_number']);
         $period = FiscalYearContext::period();
         $filters = [
             'member_uuid' => $request->input('member_uuid'),
@@ -200,7 +199,6 @@ class ReportController extends Controller
 
         return Inertia::render('Tenant/Reports/Statement', [
             'statement' => $statement,
-            'members' => $members,
             'filters' => $filters,
         ]);
     }
@@ -318,25 +316,6 @@ class ReportController extends Controller
                     'sent_to' => $w->bankAccount?->bank_name,
                     'sent_to_account' => $w->bankAccount?->account_number,
                     'sent_to_name' => $w->bankAccount?->account_name,
-                ]),
-            'members' => Member::query()
-                ->where('status', 'active')
-                ->with('bankAccounts')
-                ->orderBy('first_name')
-                ->get(['id', 'uuid', 'first_name', 'last_name', 'membership_number'])
-                ->map(fn (Member $m) => [
-                    'uuid' => $m->uuid,
-                    'first_name' => $m->first_name,
-                    'last_name' => $m->last_name,
-                    'membership_number' => $m->membership_number,
-                    'bank_accounts' => $m->bankAccounts->map(fn ($a) => [
-                        'uuid' => $a->uuid,
-                        'label' => $a->bank_name.' · '.$a->account_number,
-                        'bank_name' => $a->bank_name,
-                        'account_number' => $a->account_number,
-                        'account_name' => $a->account_name,
-                        'is_primary' => (bool) $a->is_primary,
-                    ])->values(),
                 ]),
             'products' => ContributionProduct::query()
                 ->where('is_active', true)

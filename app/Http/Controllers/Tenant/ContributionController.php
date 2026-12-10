@@ -94,14 +94,7 @@ class ContributionController extends Controller
             'needs_branch' => $needsBranch,
             'branch' => $branch ? ['uuid' => $branch->uuid, 'name' => $branch->name] : null,
             'branches' => $this->branchFilterOptions($request->user()),
-            'members' => $needsBranch
-                ? []
-                : Member::query()->where('status', MemberStatus::Active)
-                    ->when($branch, fn ($q) => $q->where('branch_id', $branch->id))
-                    ->orderBy('first_name')
-                    ->get(['id', 'uuid', 'first_name', 'last_name', 'membership_number']),
             'products' => $this->paymentProducts(),
-            ...self::paymentCatalog(),
         ];
 
         if ($tab === 'transactions') {
@@ -323,6 +316,12 @@ class ContributionController extends Controller
         $member = $this->selectedMember($request->query('member'));
         $needsBranch = $this->needsBranchSelection($branch, $request->user());
 
+        $activeMemberCount = $needsBranch
+            ? 0
+            : Member::query()->where('status', MemberStatus::Active)
+                ->when($branch, fn ($q) => $q->where('branch_id', $branch->id))
+                ->count();
+
         $payload = [
             'tab' => $tab,
             'can_filter_branches' => (bool) $request->user()?->isCentralAdmin(),
@@ -334,14 +333,8 @@ class ContributionController extends Controller
                 'membership_number' => $member->membership_number,
             ] : null,
             'branches' => $this->branchFilterOptions($request->user()),
-            'members' => $needsBranch
-                ? []
-                : Member::query()->where('status', MemberStatus::Active)
-                    ->when($branch, fn ($q) => $q->where('branch_id', $branch->id))
-                    ->orderBy('first_name')
-                    ->get(['uuid', 'first_name', 'last_name', 'membership_number']),
+            'active_member_count' => $activeMemberCount,
             'products' => self::paymentProductOptions(),
-            'member_plans' => self::paymentCatalog()['member_plans'],
         ];
 
         if ($tab === 'list') {
@@ -386,29 +379,53 @@ class ContributionController extends Controller
 
     public function enroll(Request $request, ContributionService $service)
     {
-        if ($request->filled('products') || $request->filled('member_uuids')) {
+        if ($request->filled('products') || $request->filled('member_uuids') || $request->boolean('enroll_all')) {
             $data = $request->validate([
-                'member_uuid' => ['nullable', 'uuid', 'required_without:member_uuids'],
-                'member_uuids' => ['nullable', 'array', 'min:1', 'required_without:member_uuid'],
+                'member_uuid' => ['nullable', 'uuid'],
+                'member_uuids' => ['nullable', 'array', 'min:1'],
                 'member_uuids.*' => ['uuid'],
+                'enroll_all' => ['sometimes', 'boolean'],
+                'branch_uuid' => ['nullable', 'uuid'],
                 'products' => ['required', 'array', 'min:1'],
                 'products.*.product_uuid' => ['required', 'uuid'],
                 'products.*.amount' => ['required', 'numeric', 'min:0'],
             ], [
-                'member_uuid.required_without' => 'Select a member.',
-                'member_uuids.required_without' => 'Select at least one member.',
                 'products.required' => 'Select at least one product.',
             ]);
 
-            $memberUuids = ! empty($data['member_uuids'])
-                ? $data['member_uuids']
-                : [$data['member_uuid']];
+            if ($request->boolean('enroll_all')) {
+                $branch = $this->selectedBranch($data['branch_uuid'] ?? ($request->input('branch') ?: $request->query('branch')));
+                if ($this->needsBranchSelection($branch, $request->user())) {
+                    throw ValidationException::withMessages([
+                        'member_uuid' => 'Select a branch before enrolling all members.',
+                    ]);
+                }
+                $members = Member::query()
+                    ->where('status', MemberStatus::Active)
+                    ->when($branch, fn ($q) => $q->where('branch_id', $branch->id))
+                    ->get();
+                if ($members->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'member_uuid' => 'No active members found to enroll.',
+                    ]);
+                }
+            } else {
+                $memberUuids = ! empty($data['member_uuids'])
+                    ? $data['member_uuids']
+                    : array_filter([$data['member_uuid'] ?? null]);
 
-            $members = Member::query()->whereIn('uuid', $memberUuids)->get();
-            if ($members->count() !== count(array_unique($memberUuids))) {
-                throw ValidationException::withMessages([
-                    'member_uuid' => 'One or more members could not be found.',
-                ]);
+                if ($memberUuids === []) {
+                    throw ValidationException::withMessages([
+                        'member_uuid' => 'Select a member.',
+                    ]);
+                }
+
+                $members = Member::query()->whereIn('uuid', $memberUuids)->get();
+                if ($members->count() !== count(array_unique($memberUuids))) {
+                    throw ValidationException::withMessages([
+                        'member_uuid' => 'One or more members could not be found.',
+                    ]);
+                }
             }
 
             $products = collect($data['products'])->map(function (array $line, int $index) {
@@ -479,6 +496,23 @@ class ContributionController extends Controller
         $enrollment->delete();
 
         return back()->with('success', 'Mandate removed.');
+    }
+
+    public function memberPaymentCatalog(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $memberUuid = $request->query('member');
+        if (! $memberUuid) {
+            return response()->json(['error' => 'member required'], 400);
+        }
+
+        $catalog = self::paymentCatalog($memberUuid);
+
+        return response()->json([
+            'required_products' => $catalog['required_products'],
+            'member_plans' => $catalog['member_plans'][$memberUuid] ?? [],
+            'member_paid' => $catalog['member_paid'][$memberUuid] ?? ['one_time' => [], 'yearly' => []],
+            'member_facilities' => $catalog['member_facilities'][$memberUuid] ?? [],
+        ]);
     }
 
     /**

@@ -20,7 +20,7 @@ RUN install-php-extensions pdo_mysql mysqli gd zip intl bcmath opcache pcntl exi
  && sed -ri 's!/var/www/html!/var/www/html/public!g' /etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf \
  && sed -ri 's!Listen 80!Listen ${APP_PORT_INTERNAL}!' /etc/apache2/ports.conf \
  && sed -ri 's!<VirtualHost \*:80>!<VirtualHost *:${APP_PORT_INTERNAL}>!' /etc/apache2/sites-available/000-default.conf \
- && printf '<Directory /var/www/html/public>\n AllowOverride All\n</Directory>\nServerName localhost\nServerTokens Prod\nServerSignature Off\n' > /etc/apache2/conf-enabled/coopos.conf \
+ && printf '<Directory /var/www/html/public>\n AllowOverride All\n</Directory>\n<Directory /var/www/html/public/build>\n <IfModule mod_headers.c>\n  Header set Cache-Control "public, max-age=31536000, immutable"\n </IfModule>\n</Directory>\nServerName localhost\nServerTokens Prod\nServerSignature Off\n' > /etc/apache2/conf-enabled/coopos.conf \
  && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
  && printf 'memory_limit=256M\nupload_max_filesize=20M\npost_max_size=25M\nopcache.validate_timestamps=0\nexpose_php=Off\n' > "$PHP_INI_DIR/conf.d/coopos.ini"
 ENV APP_PORT_INTERNAL=8080

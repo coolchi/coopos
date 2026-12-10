@@ -18,6 +18,7 @@ use App\Http\Controllers\Tenant\IslamicFinanceController;
 use App\Http\Controllers\Tenant\JournalController;
 use App\Http\Controllers\Tenant\LoanController;
 use App\Http\Controllers\Tenant\MemberController;
+use App\Http\Controllers\Tenant\MemberSearchController;
 use App\Http\Controllers\Tenant\OpeningBalanceController;
 use App\Http\Controllers\Tenant\OpeningFinancingController;
 use App\Http\Controllers\Tenant\ProductController;
@@ -51,6 +52,7 @@ Route::middleware(['tenant', 'auth'])->group(function () {
         Route::post('/login-as/leave', [StaffImpersonationController::class, 'leave'])->name('login-as.leave');
 
         Route::get('/members', [MemberController::class, 'index'])->middleware('can:members.view')->name('members.index');
+        Route::get('/members/search', MemberSearchController::class)->name('members.search');
         Route::middleware('can:members.create')->group(function () {
             Route::get('/members/create', [MemberController::class, 'create'])->name('members.create');
             Route::post('/members', [MemberController::class, 'store'])->name('members.store');
@@ -86,6 +88,7 @@ Route::middleware(['tenant', 'auth'])->group(function () {
         Route::middleware('can:contributions.view')->group(function () {
             Route::get('/contributions', [ContributionController::class, 'index'])->name('contributions.index');
             Route::get('/contributions/enrollments', [ContributionController::class, 'enrollments'])->name('contributions.enrollments');
+            Route::get('/contributions/member-catalog', [ContributionController::class, 'memberPaymentCatalog'])->name('contributions.member-catalog');
             Route::get('/opening-balances', [OpeningBalanceController::class, 'index'])->name('opening.index');
         });
         Route::post('/contributions', [ContributionController::class, 'record'])->middleware('can:contributions.record')->name('contributions.record');

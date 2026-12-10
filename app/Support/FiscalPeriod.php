@@ -7,6 +7,10 @@ use Carbon\Carbon;
 
 final class FiscalPeriod
 {
+    private static ?int $memoStartMonth = null;
+
+    private static ?int $memoYearOne = null;
+
     public function __construct(
         public readonly Carbon $start,
         public readonly Carbon $end,
@@ -14,7 +18,11 @@ final class FiscalPeriod
 
     public static function startMonth(): int
     {
-        return (int) (self::settings()?->fiscal_year_start_month ?: 1);
+        if (self::$memoStartMonth !== null) {
+            return self::$memoStartMonth;
+        }
+
+        return self::$memoStartMonth = (int) (self::settings()?->fiscal_year_start_month ?: 1);
     }
 
     public static function endMonth(?int $startMonth = null): int
@@ -26,13 +34,28 @@ final class FiscalPeriod
 
     public static function yearOneStartYear(?int $startMonth = null): int
     {
+        if ($startMonth === null && self::$memoYearOne !== null) {
+            return self::$memoYearOne;
+        }
+
         $configured = self::settings()?->fiscal_year_one_start_year;
 
         if ($configured) {
-            return (int) $configured;
+            $year = (int) $configured;
+            if ($startMonth === null) {
+                self::$memoYearOne = $year;
+            }
+
+            return $year;
         }
 
         return self::currentStartYear($startMonth);
+    }
+
+    public static function forgetMemo(): void
+    {
+        self::$memoStartMonth = null;
+        self::$memoYearOne = null;
     }
 
     public static function currentStartYear(?int $startMonth = null): int
@@ -137,6 +160,15 @@ final class FiscalPeriod
 
     private static function settings(): ?TenantSetting
     {
+        $tenant = TenantContext::current();
+        if ($tenant) {
+            if (! $tenant->relationLoaded('settings')) {
+                $tenant->load('settings');
+            }
+
+            return $tenant->settings;
+        }
+
         $tenantId = TenantContext::id();
 
         return TenantSetting::query()

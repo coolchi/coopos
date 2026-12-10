@@ -83,7 +83,7 @@ final class Tenancy
             return null;
         }
 
-        return Tenant::query()->where('slug', $slug)->first();
+        return Tenant::query()->with('settings')->where('slug', $slug)->first();
     }
 
     public static function url(Tenant $tenant, string $path = '/'): string

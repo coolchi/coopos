@@ -1,23 +1,27 @@
 <script setup>
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useForm, usePage } from '@inertiajs/vue3';
 import Modal from './Modal.vue';
 import FormField from './FormField.vue';
 import AppButton from './AppButton.vue';
 import AmountInput from './AmountInput.vue';
+import MemberPicker from './MemberPicker.vue';
 import { parseAmount } from '../money';
 import { toast } from '../toast';
 
 const props = defineProps({
     show: { type: Boolean, default: false },
-    members: { type: Array, default: () => [] },
     products: { type: Array, default: () => [] },
-    required_products: { type: Array, default: () => [] },
-    member_plans: { type: Object, default: () => ({}) },
-    member_paid: { type: Object, default: () => ({}) },
-    member_facilities: { type: Object, default: () => ({}) },
     memberUuid: { type: String, default: '' },
     memberName: { type: String, default: '' },
+});
+
+const catalogLoading = ref(false);
+const catalogData = ref({
+    required_products: [],
+    member_plans: [],
+    member_paid: { one_time: [], yearly: {} },
+    member_facilities: [],
 });
 
 const emit = defineEmits(['close']);
@@ -100,7 +104,7 @@ const isAlreadyPaid = (product) => {
     if (! memberKey || ! product?.uuid) {
         return false;
     }
-    const paid = props.member_paid?.[memberKey];
+    const paid = catalogData.value.member_paid;
     if (! paid) {
         return false;
     }
@@ -115,7 +119,7 @@ const isAlreadyPaid = (product) => {
     return false;
 };
 
-const memberFacilities = computed(() => props.member_facilities?.[selectedMemberUuid.value] || []);
+const memberFacilities = computed(() => catalogData.value.member_facilities || []);
 
 const hasMdsLoan = computed(() => memberFacilities.value.some((facility) => facility.is_mds));
 
@@ -146,10 +150,10 @@ const isFacilityLine = (line) => Boolean(line?.kind && line.kind !== 'product');
 
 const availableProducts = computed(() => {
     const map = new Map();
-    (props.required_products || []).forEach((product) => {
+    (catalogData.value.required_products || []).forEach((product) => {
         map.set(product.uuid, { ...product, is_required: true });
     });
-    const enrolled = props.member_plans?.[selectedMemberUuid.value] || [];
+    const enrolled = catalogData.value.member_plans || [];
     enrolled.forEach((product) => {
         map.set(product.uuid, {
             ...product,
@@ -226,7 +230,7 @@ const itemOptionsFor = (index) => {
 };
 
 const syncPayments = () => {
-    if (! selectedMemberUuid.value) {
+    if (! selectedMemberUuid.value || catalogLoading.value) {
         form.payments = [];
         return;
     }
@@ -236,7 +240,42 @@ const syncPayments = () => {
     form.payments = lines.length ? lines : [blankLine()];
 };
 
-watch(() => props.show, (open) => {
+const fetchCatalog = async (memberUuid) => {
+    if (!memberUuid) {
+        catalogData.value = {
+            required_products: [],
+            member_plans: [],
+            member_paid: { one_time: [], yearly: {} },
+            member_facilities: [],
+        };
+        return;
+    }
+    catalogLoading.value = true;
+    try {
+        const response = await fetch(`${base}/contributions/member-catalog?member=${memberUuid}`, {
+            headers: { 'Accept': 'application/json' },
+        });
+        const data = await response.json();
+        catalogData.value = {
+            required_products: data.required_products || [],
+            member_plans: data.member_plans || [],
+            member_paid: data.member_paid || { one_time: [], yearly: {} },
+            member_facilities: data.member_facilities || [],
+        };
+    } catch (e) {
+        catalogData.value = {
+            required_products: [],
+            member_plans: [],
+            member_paid: { one_time: [], yearly: {} },
+            member_facilities: [],
+        };
+    } finally {
+        catalogLoading.value = false;
+        syncPayments();
+    }
+};
+
+watch(() => props.show, async (open) => {
     if (! open) {
         return;
     }
@@ -244,17 +283,27 @@ watch(() => props.show, (open) => {
     form.member_uuid = props.memberUuid || '';
     form.for_month = currentMonth();
     form.paid_on = today();
-    syncPayments();
+    if (props.memberUuid) {
+        await fetchCatalog(props.memberUuid);
+    } else {
+        catalogData.value = {
+            required_products: [],
+            member_plans: [],
+            member_paid: { one_time: [], yearly: {} },
+            member_facilities: [],
+        };
+        form.payments = [];
+    }
 });
 
-watch(selectedMemberUuid, () => {
+watch(selectedMemberUuid, async (uuid) => {
     if (props.show) {
-        syncPayments();
+        await fetchCatalog(uuid);
     }
 });
 
 watch(() => form.for_month, () => {
-    if (props.show && selectedMemberUuid.value) {
+    if (props.show && selectedMemberUuid.value && !catalogLoading.value) {
         syncPayments();
     }
 });
@@ -442,7 +491,7 @@ const submit = () => form
                         </div>
                     </FormField>
                     <FormField v-else label="Member" :error="form.errors.member_uuid">
-                        <AppSelect v-model="form.member_uuid" placeholder="Select member" :options="members" option-value="uuid" searchable required />
+                        <MemberPicker v-model="form.member_uuid" placeholder="Select member" status="active" />
                     </FormField>
                     <FormField label="Month" :error="form.errors.for_month">
                         <AppSelect v-model="form.for_month" :options="monthOptions" required />
@@ -459,13 +508,14 @@ const submit = () => form
                     <button
                         type="button"
                         class="text-sm font-medium text-teal-800 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
-                        :disabled="!canAddProduct"
+                        :disabled="catalogLoading || !canAddProduct"
                         @click="addLine"
                     >
                         Add product
                     </button>
                 </div>
-                <p v-if="!availableProducts.length && !availableFacilities.length && !addableProducts.length && !addableFacilities.length" class="text-sm text-slate-500">
+                <p v-if="catalogLoading" class="text-sm text-slate-500">Loading member products...</p>
+                <p v-else-if="!availableProducts.length && !availableFacilities.length && !addableProducts.length && !addableFacilities.length" class="text-sm text-slate-500">
                     No products left to record for this member and month. One-time fees already paid, or yearly fees paid this financial year, are hidden.
                 </p>
                 <p v-if="form.errors.payments" class="mb-2 text-xs font-medium text-rose-700">{{ form.errors.payments }}</p>
