@@ -394,9 +394,12 @@ class ContributionController extends Controller
             ]);
 
             if ($request->boolean('enroll_all')) {
-                $branch = ! empty($data['branch_uuid'])
-                    ? Branch::query()->where('uuid', $data['branch_uuid'])->first()
-                    : $this->selectedBranch($request->input('branch') ?: $request->query('branch'));
+                $branch = $this->selectedBranch($data['branch_uuid'] ?? ($request->input('branch') ?: $request->query('branch')));
+                if ($this->needsBranchSelection($branch, $request->user())) {
+                    throw ValidationException::withMessages([
+                        'member_uuid' => 'Select a branch before enrolling all members.',
+                    ]);
+                }
                 $members = Member::query()
                     ->where('status', MemberStatus::Active)
                     ->when($branch, fn ($q) => $q->where('branch_id', $branch->id))

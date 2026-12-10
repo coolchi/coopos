@@ -52,7 +52,7 @@ Route::middleware(['tenant', 'auth'])->group(function () {
         Route::post('/login-as/leave', [StaffImpersonationController::class, 'leave'])->name('login-as.leave');
 
         Route::get('/members', [MemberController::class, 'index'])->middleware('can:members.view')->name('members.index');
-        Route::get('/members/search', MemberSearchController::class)->middleware('can:members.view')->name('members.search');
+        Route::get('/members/search', MemberSearchController::class)->name('members.search');
         Route::middleware('can:members.create')->group(function () {
             Route::get('/members/create', [MemberController::class, 'create'])->name('members.create');
             Route::post('/members', [MemberController::class, 'store'])->name('members.store');

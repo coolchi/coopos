@@ -10,13 +10,24 @@ use Illuminate\Http\Request;
 
 class MemberSearchController extends Controller
 {
+    /** Any staff ability that legitimately needs to pick a member (payments, withdrawals, loans, reports...). */
+    private const PICKER_ABILITIES = [
+        'members.view', 'contributions.view', 'contributions.record', 'contributions.manage',
+        'withdrawals.view', 'withdrawals.approve', 'loans.view', 'loans.manage',
+        'islamic.view', 'islamic.manage', 'reports.view',
+    ];
+
     public function __invoke(Request $request): JsonResponse
     {
+        abort_unless($request->user()?->canAny(self::PICKER_ABILITIES), 403);
+
         $query = $request->query('q', '');
         $excludeUuid = $request->query('exclude');
         $status = $request->query('status');
         $limit = min((int) $request->query('limit', 20), 50);
-        $withBankAccounts = $request->boolean('with_bank_accounts');
+        $withBankAccounts = $request->boolean('with_bank_accounts')
+            && $request->user()->canAny(['withdrawals.view', 'withdrawals.approve']);
+        $query = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], (string) $query);
 
         $uuid = $request->query('uuid');
 
@@ -32,7 +43,8 @@ class MemberSearchController extends Controller
             $membersQuery
                 ->when($query !== '', function ($q) use ($query) {
                     $q->where(function ($inner) use ($query) {
-                        $inner->where('first_name', 'like', "%{$query}%")
+                        $inner->whereRaw("concat(first_name, ' ', last_name) like ?", ["%{$query}%"])
+                            ->orWhere('first_name', 'like', "%{$query}%")
                             ->orWhere('last_name', 'like', "%{$query}%")
                             ->orWhere('membership_number', 'like', "%{$query}%");
                     });
