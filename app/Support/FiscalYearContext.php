@@ -11,10 +11,18 @@ final class FiscalYearContext
 
     private static bool $bypassed = false;
 
+    /** @var array{0: Carbon, 1: Carbon}|null */
+    private static ?array $betweenMemo = null;
+
+    /** @var array{0: string, 1: string}|null */
+    private static ?array $betweenDatesMemo = null;
+
     public static function set(?int $startYear): void
     {
         self::$startYear = $startYear;
         self::$bypassed = false;
+        self::$betweenMemo = null;
+        self::$betweenDatesMemo = null;
     }
 
     public static function startYear(): int
@@ -32,9 +40,14 @@ final class FiscalYearContext
      */
     public static function between(): array
     {
-        $period = self::period();
+        if (self::$betweenMemo !== null) {
+            return [self::$betweenMemo[0]->copy(), self::$betweenMemo[1]->copy()];
+        }
 
-        return [$period->start->copy(), $period->end->copy()];
+        $period = self::period();
+        self::$betweenMemo = [$period->start->copy(), $period->end->copy()];
+
+        return [self::$betweenMemo[0]->copy(), self::$betweenMemo[1]->copy()];
     }
 
     /**
@@ -42,9 +55,13 @@ final class FiscalYearContext
      */
     public static function betweenDates(): array
     {
+        if (self::$betweenDatesMemo !== null) {
+            return self::$betweenDatesMemo;
+        }
+
         [$start, $end] = self::between();
 
-        return [$start->toDateString(), $end->toDateString()];
+        return self::$betweenDatesMemo = [$start->toDateString(), $end->toDateString()];
     }
 
     public static function constrain(Builder $query, string $column): Builder
@@ -84,6 +101,8 @@ final class FiscalYearContext
     {
         self::$bypassed = true;
         self::$startYear = null;
+        self::$betweenMemo = null;
+        self::$betweenDatesMemo = null;
     }
 
     public static function isBypassed(): bool
@@ -95,6 +114,9 @@ final class FiscalYearContext
     {
         self::$startYear = null;
         self::$bypassed = false;
+        self::$betweenMemo = null;
+        self::$betweenDatesMemo = null;
+        FiscalPeriod::forgetMemo();
     }
 
     public static function clamp(?int $year): int

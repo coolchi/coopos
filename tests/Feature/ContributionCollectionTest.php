@@ -36,15 +36,24 @@ class ContributionCollectionTest extends TestCase
             ->get("/{$tenant->slug}/contributions")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Tenant/Savings/Contributions')
-                ->has('required_products')
-                ->missing("member_facilities.{$withoutLoan->uuid}.0")
-                ->has("member_facilities.{$member->uuid}", 1)
-                ->where("member_facilities.{$member->uuid}.0.kind", 'loan')
-                ->where("member_facilities.{$member->uuid}.0.uuid", $loan->uuid)
-                ->where("member_facilities.{$member->uuid}.0.is_mds", false)
+                ->component('Tenant/Savings/Contributions', false)
+                ->missing('required_products')
+                ->missing('member_facilities')
                 ->has('columns')
+                ->has('products')
             );
+
+        $this->actingAs($admin)
+            ->getJson("/{$tenant->slug}/contributions/member-catalog?member={$member->uuid}")
+            ->assertOk()
+            ->assertJsonPath('member_facilities.0.kind', 'loan')
+            ->assertJsonPath('member_facilities.0.uuid', $loan->uuid)
+            ->assertJsonPath('member_facilities.0.is_mds', false);
+
+        $this->actingAs($admin)
+            ->getJson("/{$tenant->slug}/contributions/member-catalog?member={$withoutLoan->uuid}")
+            ->assertOk()
+            ->assertJsonCount(0, 'member_facilities');
 
         $mds = ContributionProduct::query()->where('bucket', ContributionBucket::Mds)->first();
         $this->assertNotNull($mds);
@@ -58,12 +67,10 @@ class ContributionCollectionTest extends TestCase
         $loan = $this->disburseLoan($member, 'MDS');
 
         $this->actingAs($admin)
-            ->get("/{$tenant->slug}/contributions")
+            ->getJson("/{$tenant->slug}/contributions/member-catalog?member={$member->uuid}")
             ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->where("member_facilities.{$member->uuid}.0.uuid", $loan->uuid)
-                ->where("member_facilities.{$member->uuid}.0.is_mds", true)
-            );
+            ->assertJsonPath('member_facilities.0.uuid', $loan->uuid)
+            ->assertJsonPath('member_facilities.0.is_mds', true);
     }
 
     public function test_staff_can_record_mds_and_loan_repayment_from_contributions(): void
@@ -225,7 +232,7 @@ class ContributionCollectionTest extends TestCase
             ->get("/{$tenant->slug}/contributions")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Tenant/Savings/Contributions')
+                ->component('Tenant/Savings/Contributions', false)
                 ->where('needs_branch', true)
                 ->has('rows', 0)
                 ->has('branches', 2)
@@ -244,7 +251,7 @@ class ContributionCollectionTest extends TestCase
             ->get("/{$tenant->slug}/contributions/enrollments")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Tenant/Savings/Enrollments')
+                ->component('Tenant/Savings/Enrollments', false)
                 ->where('needs_branch', true)
                 ->has('rows', 0)
             );

@@ -18,20 +18,30 @@ class MemberSearchController extends Controller
         $limit = min((int) $request->query('limit', 20), 50);
         $withBankAccounts = $request->boolean('with_bank_accounts');
 
-        $members = Member::query()
+        $uuid = $request->query('uuid');
+
+        $membersQuery = Member::query()
             ->select(['uuid', 'first_name', 'last_name', 'membership_number', 'status'])
             ->when($withBankAccounts, fn ($q) => $q->addSelect('id')->with('bankAccounts'))
             ->when($status === 'active', fn ($q) => $q->where('status', MemberStatus::Active))
-            ->when($excludeUuid, fn ($q) => $q->where('uuid', '!=', $excludeUuid))
-            ->when($query !== '', function ($q) use ($query) {
-                $q->where(function ($inner) use ($query) {
-                    $inner->where('first_name', 'like', "%{$query}%")
-                        ->orWhere('last_name', 'like', "%{$query}%")
-                        ->orWhere('membership_number', 'like', "%{$query}%");
-                });
-            })
-            ->orderBy('first_name')
-            ->limit($limit)
+            ->when($excludeUuid, fn ($q) => $q->where('uuid', '!=', $excludeUuid));
+
+        if ($uuid) {
+            $membersQuery->where('uuid', $uuid)->limit(1);
+        } else {
+            $membersQuery
+                ->when($query !== '', function ($q) use ($query) {
+                    $q->where(function ($inner) use ($query) {
+                        $inner->where('first_name', 'like', "%{$query}%")
+                            ->orWhere('last_name', 'like', "%{$query}%")
+                            ->orWhere('membership_number', 'like', "%{$query}%");
+                    });
+                })
+                ->orderBy('first_name')
+                ->limit($limit);
+        }
+
+        $members = $membersQuery
             ->get()
             ->map(function (Member $m) use ($withBankAccounts) {
                 $data = [

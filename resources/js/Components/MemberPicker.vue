@@ -94,8 +94,8 @@ const fetchSelected = async (uuid) => {
     }
     try {
         const params = new URLSearchParams();
-        params.set('q', uuid);
-        params.set('limit', '1');
+        params.set('uuid', uuid);
+        if (props.withBankAccounts) params.set('with_bank_accounts', '1');
 
         const response = await fetch(`${base.value}/members/search?${params.toString()}`, {
             headers: { 'Accept': 'application/json' },
@@ -103,6 +103,7 @@ const fetchSelected = async (uuid) => {
         const data = await response.json();
         const found = (data.members || []).find(m => m.uuid === uuid);
         selected.value = found || null;
+        if (found) emit('member-selected', found);
     } catch (e) {
         selected.value = null;
     }

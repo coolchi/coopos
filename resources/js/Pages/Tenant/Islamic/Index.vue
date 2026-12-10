@@ -367,7 +367,7 @@ const repayAction = computed(() => {
             <form class="space-y-4" @submit.prevent="submitMurabaha">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <FormField label="Member" :error="murabahaForm.errors.member_uuid">
-                        <AppSelect v-model="murabahaForm.member_uuid" placeholder="Select member" :options="members" option-value="uuid" variant="outline" required />
+                        <MemberPicker v-model="murabahaForm.member_uuid" placeholder="Select member" status="active" />
                     </FormField>
                     <FormField label="Product" :error="murabahaForm.errors.product_uuid">
                         <AppSelect v-model="murabahaForm.product_uuid" placeholder="Select product" :options="murabahaProducts" option-value="uuid" option-label="name" variant="outline" required />

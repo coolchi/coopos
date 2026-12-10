@@ -3,15 +3,14 @@ import PageHeader from '../../../Components/PageHeader.vue';
 import AppCard from '../../../Components/AppCard.vue';
 import AppButton from '../../../Components/AppButton.vue';
 import FormField from '../../../Components/FormField.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { useForm, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
 
 const props = defineProps({
     states: Array,
     branches: Array,
     locked_branch: Boolean,
     default_branch_uuid: { type: String, default: '' },
-    introducers: { type: Array, default: () => [] },
 });
 const page = usePage();
 const base = page.props.tenantBase ?? `/${page.props.tenant.slug}`;
@@ -24,10 +23,6 @@ const form = useForm({
     introducer_uuid: '',
     guarantor_uuid: '',
 });
-const introducerOptions = computed(() => (props.introducers || []).map((m) => ({
-    uuid: m.uuid,
-    name: `${m.first_name} ${m.last_name} (${m.membership_number})`,
-})));
 const input = 'w-full rounded-2xl border-0 bg-slate-50 px-4 py-3 text-sm';
 </script>
 
@@ -57,10 +52,10 @@ const input = 'w-full rounded-2xl border-0 bg-slate-50 px-4 py-3 text-sm';
                         <AppSelect v-model="form.branch_uuid" placeholder="Select branch" :options="branches" option-value="uuid" option-label="name" required :disabled="locked_branch" />
                     </FormField>
                     <FormField label="Introducer">
-                        <AppSelect v-model="form.introducer_uuid" :options="introducerOptions" option-value="uuid" option-label="name" placeholder="None" />
+                        <MemberPicker v-model="form.introducer_uuid" placeholder="None" />
                     </FormField>
                     <FormField label="Guarantor">
-                        <AppSelect v-model="form.guarantor_uuid" :options="introducerOptions" option-value="uuid" option-label="name" placeholder="None" />
+                        <MemberPicker v-model="form.guarantor_uuid" placeholder="None" status="active" />
                     </FormField>
                     <FormField label="Address" class="sm:col-span-2"><input v-model="form.address" :class="input"></FormField>
                     <FormField label="State">

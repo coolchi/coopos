@@ -4,11 +4,12 @@ import AppCard from '../../../Components/AppCard.vue';
 import AppButton from '../../../Components/AppButton.vue';
 import FormField from '../../../Components/FormField.vue';
 import EmptyState from '../../../Components/EmptyState.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import { printReport } from '../../../print';
 
-const props = defineProps({ statement: Object, members: Array, filters: Object });
+const props = defineProps({ statement: Object, filters: Object });
 const page = usePage();
 const base = page.props.tenantBase ?? `/${page.props.tenant.slug}`;
 const member_uuid = ref(props.filters?.member_uuid || '');
@@ -28,7 +29,7 @@ const run = () => router.get(`${base}/reports/statement`, { member_uuid: member_
     <AppCard class="mt-8 print:hidden" title="Period">
         <form class="grid gap-3 md:grid-cols-4" @submit.prevent="run">
             <FormField label="Member">
-                <AppSelect v-model="member_uuid" placeholder="Select member" :options="members" option-value="uuid" required />
+                <MemberPicker v-model="member_uuid" placeholder="Select member" />
             </FormField>
             <FormField label="From"><input v-model="from" type="date" :class="input" required></FormField>
             <FormField label="To"><input v-model="to" type="date" :class="input" required></FormField>

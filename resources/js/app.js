@@ -34,6 +34,13 @@ createInertiaApp({
     setup({ el, App, props, plugin }) {
         applyTheme(props.initialPage?.props?.tenant?.theme);
         router.on('success', (event) => applyTheme(event.detail.page.props.tenant?.theme));
+        // Prefetched pages must never survive a write; flush on any non-GET visit.
+        router.on('finish', (event) => {
+            const method = event.detail.visit?.method?.toLowerCase?.() || 'get';
+            if (method !== 'get') {
+                router.flushAll();
+            }
+        });
 
         const app = createApp({
             render: () => h('div', [h(App, props), h(ToastHost)]),

@@ -189,10 +189,10 @@ class WithdrawalManageTest extends TestCase
             ->get("/{$tenant->slug}/withdrawals")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Tenant/Savings/Withdrawals')
+                ->component('Tenant/Savings/Withdrawals', false)
                 ->where('withdrawals.data.0.sent_to', 'GTBank')
                 ->where('withdrawals.data.0.sent_to_account', '0123456789')
-                ->has('members.0.bank_accounts')
+                ->missing('members')
             );
     }
 

@@ -9,7 +9,6 @@ use App\Models\ApprovalRequest;
 use App\Models\Branch;
 use App\Models\Contribution;
 use App\Models\Loan;
-use App\Models\Member;
 use App\Models\MurabahaFinancing;
 use App\Models\QardHasanFinancing;
 use App\Support\BranchContext;

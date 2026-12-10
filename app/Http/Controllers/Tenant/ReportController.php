@@ -175,7 +175,6 @@ class ReportController extends Controller
 
     public function statement(Request $request, StatementService $statements)
     {
-        $members = Member::query()->orderBy('first_name')->get(['uuid', 'first_name', 'last_name', 'membership_number']);
         $period = FiscalYearContext::period();
         $filters = [
             'member_uuid' => $request->input('member_uuid'),
@@ -200,7 +199,6 @@ class ReportController extends Controller
 
         return Inertia::render('Tenant/Reports/Statement', [
             'statement' => $statement,
-            'members' => $members,
             'filters' => $filters,
         ]);
     }
