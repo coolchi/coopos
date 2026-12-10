@@ -45,12 +45,7 @@ class MemberController extends Controller
             'branches' => $this->branchOptions(),
             'states' => config('coopos.nigeria_states'),
             'locked_branch' => BranchContext::isConstrained(),
-            'member_options' => Member::query()->where('status', MemberStatus::Active)->orderBy('first_name')
-                ->get(['uuid', 'first_name', 'last_name', 'membership_number']),
-            'introducers' => Member::query()->orderBy('first_name')
-                ->get(['uuid', 'first_name', 'last_name', 'membership_number']),
             'products' => ContributionController::paymentProductOptions(),
-            ...ContributionController::paymentCatalog(),
             'monipay_configured' => (new MonipayClient)->configured(),
             'counts' => [
                 'all' => Member::query()->count(),

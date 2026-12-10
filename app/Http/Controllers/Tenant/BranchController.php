@@ -126,9 +126,6 @@ class BranchController extends Controller
                     ->get(['uuid', 'name', 'code']),
                 'states' => config('coopos.nigeria_states'),
                 'products' => ContributionController::paymentProductOptions(),
-                ...ContributionController::paymentCatalog(),
-                'member_options' => Member::query()->where('status', MemberStatus::Active)->orderBy('first_name')
-                    ->get(['uuid', 'first_name', 'last_name', 'membership_number']),
                 'branch' => [
                     ...$this->card($branch->load('admin'), (int) Contribution::query()->sum('amount_kobo')),
                     'phone' => $branch->phone,

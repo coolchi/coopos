@@ -8,11 +8,12 @@ import Pagination from '../../../Components/Pagination.vue';
 import EmptyState from '../../../Components/EmptyState.vue';
 import AmountInput from '../../../Components/AmountInput.vue';
 import LoanEligibilityChecklist from '../../../Components/LoanEligibilityChecklist.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { useForm, usePage } from '@inertiajs/vue3';
 import { useLoanEligibility } from '../../../composables/useLoanEligibility';
 import { useCan } from '../../../composables/useCan';
 
-defineProps({ applications: Object, members: Array, products: Array });
+defineProps({ applications: Object, products: Array });
 const page = usePage();
 const { can } = useCan();
 const base = page.props.tenantBase ?? `/${page.props.tenant.slug}`;
@@ -34,7 +35,7 @@ const disburse = (uuid) => useForm({}).post(`${base}/loans/applications/${uuid}/
             <form class="space-y-4" @submit.prevent="form.post(`${base}/loans/applications`)">
                 <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
                     <FormField label="Member">
-                        <AppSelect v-model="form.member_uuid" placeholder="Select" :options="members" option-value="uuid" required />
+                        <MemberPicker v-model="form.member_uuid" placeholder="Select" status="active" />
                     </FormField>
                     <FormField label="Product">
                         <AppSelect v-model="form.product_uuid" placeholder="Select" :options="products" option-value="uuid" option-label="name" required />

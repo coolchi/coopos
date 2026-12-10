@@ -43,8 +43,6 @@ class ProductController extends Controller
                 'islamic' => $items->where('kind', 'islamic')->count(),
             ],
             'kinds' => $this->kindOptions($tenant->offersConventional(), $tenant->offersIslamic()),
-            'members' => Member::query()->where('status', MemberStatus::Active)->orderBy('first_name')
-                ->get(['uuid', 'first_name', 'last_name', 'membership_number']),
             'savings_products' => ContributionController::paymentProductOptions(),
             'buckets' => collect(ContributionBucket::cases())->map(fn (ContributionBucket $b) => [
                 'value' => $b->value,

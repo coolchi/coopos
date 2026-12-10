@@ -20,9 +20,13 @@ class InitializeTenant
 
         $tenant = $request->attributes->get('tenant')
             ?? TenantContext::current()
-            ?? Tenant::query()->where('slug', $slug)->firstOrFail();
+            ?? Tenant::query()->with('settings')->where('slug', $slug)->firstOrFail();
 
         abort_unless($tenant->slug === $slug, 404);
+
+        if (! $tenant->relationLoaded('settings')) {
+            $tenant->load('settings');
+        }
 
         TenantContext::set($tenant);
         $request->attributes->set('tenant', $tenant);

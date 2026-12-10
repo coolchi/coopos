@@ -89,7 +89,6 @@ class DashboardController extends Controller
             'branches' => $this->branchSnapshot(),
             'form_branches' => $this->memberFormBranches(),
             'states' => config('coopos.nigeria_states'),
-            'introducers' => Member::query()->orderBy('first_name')->get(['uuid', 'first_name', 'last_name', 'membership_number']),
             'locked_branch' => BranchContext::isConstrained(),
         ]);
     }

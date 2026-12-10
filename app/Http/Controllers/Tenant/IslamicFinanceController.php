@@ -54,7 +54,6 @@ class IslamicFinanceController extends Controller
         $murabahaOutstanding = (int) $murabahaOutstandingQuery->sum('outstanding_kobo');
 
         return Inertia::render('Tenant/Islamic/Index', [
-            'members' => Member::query()->where('status', 'active')->orderBy('first_name')->get(['uuid', 'first_name', 'last_name', 'membership_number']),
             'kpis' => [
                 'qard_outstanding' => money($qardOutstanding),
                 'murabaha_outstanding' => money($murabahaOutstanding),

@@ -94,14 +94,7 @@ class ContributionController extends Controller
             'needs_branch' => $needsBranch,
             'branch' => $branch ? ['uuid' => $branch->uuid, 'name' => $branch->name] : null,
             'branches' => $this->branchFilterOptions($request->user()),
-            'members' => $needsBranch
-                ? []
-                : Member::query()->where('status', MemberStatus::Active)
-                    ->when($branch, fn ($q) => $q->where('branch_id', $branch->id))
-                    ->orderBy('first_name')
-                    ->get(['id', 'uuid', 'first_name', 'last_name', 'membership_number']),
             'products' => $this->paymentProducts(),
-            ...self::paymentCatalog(),
         ];
 
         if ($tab === 'transactions') {
@@ -479,6 +472,23 @@ class ContributionController extends Controller
         $enrollment->delete();
 
         return back()->with('success', 'Mandate removed.');
+    }
+
+    public function memberPaymentCatalog(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $memberUuid = $request->query('member');
+        if (! $memberUuid) {
+            return response()->json(['error' => 'member required'], 400);
+        }
+
+        $catalog = self::paymentCatalog($memberUuid);
+
+        return response()->json([
+            'required_products' => $catalog['required_products'],
+            'member_plans' => $catalog['member_plans'][$memberUuid] ?? [],
+            'member_paid' => $catalog['member_paid'][$memberUuid] ?? ['one_time' => [], 'yearly' => []],
+            'member_facilities' => $catalog['member_facilities'][$memberUuid] ?? [],
+        ]);
     }
 
     /**

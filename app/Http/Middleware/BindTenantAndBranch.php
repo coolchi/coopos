@@ -21,11 +21,13 @@ class BindTenantAndBranch
         if (is_string($slug) && $slug !== '') {
             $tenant = TenantContext::current();
             if (! $tenant || $tenant->slug !== $slug) {
-                $tenant = Tenant::query()->where('slug', $slug)->first();
+                $tenant = Tenant::query()->with('settings')->where('slug', $slug)->first();
                 if ($tenant) {
                     TenantContext::set($tenant);
                     $request->attributes->set('tenant', $tenant);
                 }
+            } elseif ($tenant && ! $tenant->relationLoaded('settings')) {
+                $tenant->load('settings');
             }
         }
 

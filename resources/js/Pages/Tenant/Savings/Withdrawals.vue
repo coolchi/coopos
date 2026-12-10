@@ -8,13 +8,13 @@ import Pagination from '../../../Components/Pagination.vue';
 import EmptyState from '../../../Components/EmptyState.vue';
 import Modal from '../../../Components/Modal.vue';
 import AmountInput from '../../../Components/AmountInput.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import { useCan } from '../../../composables/useCan';
 
 const props = defineProps({
     withdrawals: Object,
-    members: Array,
     products: Array,
     can_manage_withdrawals: { type: Boolean, default: false },
     month: { type: String, default: '' },
@@ -67,12 +67,13 @@ const onMonthChange = (value) => {
     }, { preserveState: false, preserveScroll: true });
 };
 
-const memberFor = (uuid) => (props.members || []).find((m) => m.uuid === uuid);
+const selectedMemberBankAccounts = ref([]);
+const editMemberBankAccounts = ref([]);
 
-const banksFor = (uuid) => memberFor(uuid)?.bank_accounts || [];
+const banksFor = (bankAccounts) => bankAccounts || [];
 
-const bankOptionsFor = (uuid) => {
-    const banks = banksFor(uuid);
+const bankOptionsFor = (bankAccounts) => {
+    const banks = banksFor(bankAccounts);
     const options = banks.map((a) => ({ uuid: a.uuid, name: a.label }));
     options.push({
         uuid: NEW_BANK,
@@ -82,36 +83,35 @@ const bankOptionsFor = (uuid) => {
     return options;
 };
 
-const defaultBankUuid = (uuid) => {
-    const banks = banksFor(uuid);
+const defaultBankUuid = (bankAccounts) => {
+    const banks = banksFor(bankAccounts);
     const primary = banks.find((a) => a.is_primary) || banks[0];
 
     return primary?.uuid || NEW_BANK;
 };
 
-const showNewBank = (uuid, selected) => Boolean(uuid) && (! banksFor(uuid).length || selected === NEW_BANK);
+const showNewBank = (bankAccounts, selected) => (! banksFor(bankAccounts).length || selected === NEW_BANK);
 
-watch(() => form.member_uuid, (uuid) => {
-    form.bank_account_uuid = uuid ? defaultBankUuid(uuid) : '';
+const onMemberSelected = (member) => {
+    selectedMemberBankAccounts.value = member?.bank_accounts || [];
+    form.bank_account_uuid = member ? defaultBankUuid(selectedMemberBankAccounts.value) : '';
     form.bank_name = '';
     form.account_number = '';
     form.account_name = '';
-});
+};
 
-watch(() => editForm.member_uuid, (uuid) => {
-    if (! editing.value) {
-        return;
-    }
-    if (uuid === editing.value.member_uuid && editing.value.bank_account_uuid) {
+const onEditMemberSelected = (member) => {
+    editMemberBankAccounts.value = member?.bank_accounts || [];
+    if (editing.value && member && member.uuid === editing.value.member_uuid && editing.value.bank_account_uuid) {
         editForm.bank_account_uuid = editing.value.bank_account_uuid;
-
-        return;
+    } else {
+        editForm.bank_account_uuid = member ? defaultBankUuid(editMemberBankAccounts.value) : NEW_BANK;
     }
-    editForm.bank_account_uuid = uuid ? defaultBankUuid(uuid) : NEW_BANK;
     editForm.bank_name = '';
     editForm.account_number = '';
     editForm.account_name = '';
-});
+};
+
 
 const openModal = () => {
     form.reset();
@@ -234,7 +234,7 @@ const submitDelete = () => {
                 <section class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <div class="grid gap-4 sm:grid-cols-2">
                         <FormField label="Member" :error="form.errors.member_uuid">
-                            <AppSelect v-model="form.member_uuid" placeholder="Select member" :options="members" option-value="uuid" required variant="outline" />
+                            <MemberPicker v-model="form.member_uuid" placeholder="Select member" status="active" with-bank-accounts @member-selected="onMemberSelected" />
                         </FormField>
                         <FormField label="Product" :error="form.errors.product_uuid" hint="Only Special Target Scheme (STS) supports withdrawals.">
                             <AppSelect v-model="form.product_uuid" placeholder="Select STS product" :options="products" option-value="uuid" option-label="name" required variant="outline" />
@@ -254,7 +254,7 @@ const submitDelete = () => {
                             <AppSelect
                                 v-model="form.bank_account_uuid"
                                 placeholder="Select bank"
-                                :options="bankOptionsFor(form.member_uuid)"
+                                :options="bankOptionsFor(selectedMemberBankAccounts)"
                                 option-value="uuid"
                                 option-label="name"
                                 :disabled="!form.member_uuid"
@@ -262,7 +262,7 @@ const submitDelete = () => {
                                 variant="outline"
                             />
                         </FormField>
-                        <template v-if="showNewBank(form.member_uuid, form.bank_account_uuid)">
+                        <template v-if="form.member_uuid && showNewBank(selectedMemberBankAccounts, form.bank_account_uuid)">
                             <FormField label="Bank" :error="form.errors.bank_name">
                                 <input v-model="form.bank_name" :class="input" placeholder="e.g. GTBank" required>
                             </FormField>
@@ -286,7 +286,7 @@ const submitDelete = () => {
             <form class="space-y-4" @submit.prevent="submitEdit">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <FormField label="Member" :error="editForm.errors.member_uuid">
-                        <AppSelect v-model="editForm.member_uuid" placeholder="Select member" :options="members" option-value="uuid" required variant="outline" />
+                        <MemberPicker v-model="editForm.member_uuid" placeholder="Select member" status="active" with-bank-accounts @member-selected="onEditMemberSelected" />
                     </FormField>
                     <FormField label="Product" :error="editForm.errors.product_uuid">
                         <AppSelect v-model="editForm.product_uuid" placeholder="Select STS product" :options="products" option-value="uuid" option-label="name" required variant="outline" />
@@ -305,14 +305,14 @@ const submitDelete = () => {
                         <AppSelect
                             v-model="editForm.bank_account_uuid"
                             placeholder="Select bank"
-                            :options="bankOptionsFor(editForm.member_uuid)"
+                            :options="bankOptionsFor(editMemberBankAccounts)"
                             option-value="uuid"
                             option-label="name"
                             required
                             variant="outline"
                         />
                     </FormField>
-                    <template v-if="showNewBank(editForm.member_uuid, editForm.bank_account_uuid)">
+                    <template v-if="editForm.member_uuid && showNewBank(editMemberBankAccounts, editForm.bank_account_uuid)">
                         <FormField label="Bank" :error="editForm.errors.bank_name">
                             <input v-model="editForm.bank_name" :class="input" placeholder="e.g. GTBank" required>
                         </FormField>

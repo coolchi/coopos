@@ -27,12 +27,7 @@ const props = defineProps({
     column_totals: { type: Object, default: () => ({}) },
     grand_total: { type: String, default: '₦0' },
     contributions: { type: Object, default: null },
-    members: Array,
     products: Array,
-    required_products: { type: Array, default: () => [] },
-    member_plans: { type: Object, default: () => ({}) },
-    member_paid: { type: Object, default: () => ({}) },
-    member_facilities: { type: Object, default: () => ({}) },
     can_manage_transactions: { type: Boolean, default: false },
 });
 
@@ -406,12 +401,7 @@ const submitDelete = () => {
 
     <RecordPaymentModal
         :show="payOpen"
-        :members="members"
         :products="products"
-        :required_products="required_products"
-        :member_plans="member_plans"
-        :member_paid="member_paid"
-        :member_facilities="member_facilities"
         @close="payOpen = false"
     />
 

@@ -9,6 +9,7 @@ import StatCard from '../../../Components/StatCard.vue';
 import StatusBadge from '../../../Components/StatusBadge.vue';
 import ConfirmModal from '../../../Components/ConfirmModal.vue';
 import AmountInput from '../../../Components/AmountInput.vue';
+import MemberPicker from '../../../Components/MemberPicker.vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import { parseAmount } from '../../../money';
@@ -18,7 +19,6 @@ const props = defineProps({
     products: Array,
     counts: { type: Object, default: () => ({}) },
     kinds: { type: Array, default: () => [] },
-    members: { type: Array, default: () => [] },
     savings_products: { type: Array, default: () => [] },
     buckets: { type: Array, default: () => [] },
     monipay_configured: { type: Boolean, default: false },
@@ -777,7 +777,7 @@ const submitEnroll = () => enroll.post(`${base}/contributions/enroll`, {
                 <section class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <div class="grid gap-4 sm:grid-cols-2">
                         <FormField label="Member" :error="enroll.errors.member_uuid">
-                            <AppSelect v-model="enroll.member_uuid" placeholder="Select member" :options="members" option-value="uuid" required variant="outline" />
+                            <MemberPicker v-model="enroll.member_uuid" placeholder="Select member" status="active" />
                         </FormField>
                         <FormField label="Product" :error="enroll.errors.product_uuid">
                             <AppSelect v-model="enroll.product_uuid" placeholder="Select savings product" :options="savings_products" option-value="uuid" option-label="name" required variant="outline" />

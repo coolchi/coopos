@@ -19,7 +19,6 @@ const props = defineProps({
     branches: { type: Array, default: () => [] },
     form_branches: { type: Array, default: () => [] },
     states: { type: Array, default: () => [] },
-    introducers: { type: Array, default: () => [] },
     locked_branch: { type: Boolean, default: false },
 });
 
@@ -112,7 +111,6 @@ const addOpen = ref(false);
             :show="addOpen"
             :branches="form_branches"
             :states="states"
-            :introducers="introducers"
             :locked_branch="locked_branch"
             @close="addOpen = false"
         />

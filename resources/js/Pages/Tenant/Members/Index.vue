@@ -19,13 +19,7 @@ const props = defineProps({
     branches: { type: Array, default: () => [] },
     states: { type: Array, default: () => [] },
     locked_branch: { type: Boolean, default: false },
-    member_options: { type: Array, default: () => [] },
     products: { type: Array, default: () => [] },
-    required_products: { type: Array, default: () => [] },
-    member_plans: { type: Object, default: () => ({}) },
-    member_paid: { type: Object, default: () => ({}) },
-    member_facilities: { type: Object, default: () => ({}) },
-    introducers: { type: Array, default: () => [] },
     monipay_configured: { type: Boolean, default: false },
 });
 
@@ -174,7 +168,6 @@ const selectedBranch = computed(() => props.filters?.branch || '');
             :show="addOpen"
             :branches="branches"
             :states="states"
-            :introducers="introducers"
             :locked_branch="locked_branch"
             @close="addOpen = false"
         />
@@ -187,12 +180,7 @@ const selectedBranch = computed(() => props.filters?.branch || '');
 
         <RecordPaymentModal
             :show="payOpen"
-            :members="member_options"
             :products="products"
-            :required_products="required_products"
-            :member_plans="member_plans"
-            :member_paid="member_paid"
-            :member_facilities="member_facilities"
             @close="payOpen = false"
         />
 </template>
