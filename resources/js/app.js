@@ -9,28 +9,27 @@ import { applyTheme } from './theme';
 
 createInertiaApp({
     title: (title) => (title ? `${title} · CoopOS` : 'CoopOS'),
-    resolve: (name) => {
+    resolve: async (name) => {
         const pages = import.meta.glob('./Pages/**/*.vue', { eager: false });
-        const page = pages[`./Pages/${name}.vue`];
+        const pageImport = pages[`./Pages/${name}.vue`];
 
-        if (!page) {
+        if (!pageImport) {
             throw new Error(`Inertia page not found: ${name}`);
         }
 
-        return page();
-    },
-    layout: (name) => {
-        if (name.startsWith('Tenant/')) {
-            return TenantLayout;
-        }
-        if (name.startsWith('Platform/')) {
-            return PlatformLayout;
-        }
-        if (name.startsWith('Portal/')) {
-            return PortalLayout;
+        const page = await pageImport();
+
+        if (!page.default.layout) {
+            if (name.startsWith('Tenant/')) {
+                page.default.layout = TenantLayout;
+            } else if (name.startsWith('Platform/')) {
+                page.default.layout = PlatformLayout;
+            } else if (name.startsWith('Portal/')) {
+                page.default.layout = PortalLayout;
+            }
         }
 
-        return null;
+        return page;
     },
     setup({ el, App, props, plugin }) {
         applyTheme(props.initialPage?.props?.tenant?.theme);
@@ -45,5 +44,8 @@ createInertiaApp({
         app.component('AppSelect', AppSelect);
         app.mount(el);
     },
-    progress: { color: 'var(--coop-brand, #0f766e)' },
+    progress: {
+        color: 'var(--coop-brand, #0f766e)',
+        delay: 150,
+    },
 });

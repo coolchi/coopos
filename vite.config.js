@@ -26,6 +26,20 @@ export default defineConfig({
         }),
         tailwindcss(),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                manualChunks: (id) => {
+                    if (id.includes('node_modules/vue') || id.includes('node_modules/@vue')) {
+                        return 'vue-vendor';
+                    }
+                    if (id.includes('node_modules/@inertiajs')) {
+                        return 'inertia-vendor';
+                    }
+                },
+            },
+        },
+    },
     server: {
         host: '127.0.0.1',
         cors: {

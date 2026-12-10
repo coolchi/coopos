@@ -55,6 +55,8 @@ const iconSrc = (item, active) => `/images/portal/${item.icon}${active ? '-activ
                     v-for="item in items"
                     :key="item.href"
                     :href="item.href"
+                    prefetch
+                    cache-for="30s"
                     class="shrink-0 whitespace-nowrap rounded-full px-3 py-1.5"
                     :class="isActive(item.href) ? 'bg-gold text-ink' : 'text-teal-100 hover:bg-white/10'"
                 >
@@ -78,6 +80,8 @@ const iconSrc = (item, active) => `/images/portal/${item.icon}${active ? '-activ
                     v-for="item in items"
                     :key="item.href"
                     :href="item.href"
+                    prefetch
+                    cache-for="30s"
                     class="flex flex-col items-center gap-1 px-1 pb-2 pt-2.5 text-center"
                 >
                     <span

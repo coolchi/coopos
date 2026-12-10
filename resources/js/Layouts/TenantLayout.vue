@@ -312,6 +312,8 @@ onUnmounted(() => {
                             >
                                 <Link
                                     :href="item.href"
+                                    prefetch
+                                    cache-for="30s"
                                     class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-sm"
                                     @click="openMenu(item); mobileOpen = false"
                                 >
@@ -344,6 +346,8 @@ onUnmounted(() => {
                                     v-for="child in item.children"
                                     :key="child.id || child.href"
                                     :href="child.href"
+                                    prefetch
+                                    cache-for="30s"
                                     class="block rounded-lg px-3 py-2 text-sm transition"
                                     :class="isActive(child.href) ? 'bg-white/10 text-white' : 'text-teal-50/60 hover:bg-white/5 hover:text-white'"
                                     @click="mobileOpen = false"
@@ -355,6 +359,8 @@ onUnmounted(() => {
                         <Link
                             v-else
                             :href="item.href"
+                            prefetch
+                            cache-for="30s"
                             class="mb-1 flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm transition"
                             :class="isActive(item.href) ? 'bg-white/10 text-white' : 'text-teal-50/70 hover:bg-white/5 hover:text-white'"
                             @click="mobileOpen = false"
@@ -635,6 +641,8 @@ onUnmounted(() => {
                 v-for="tab in mobileTabs"
                 :key="tab.href"
                 :href="tab.href"
+                prefetch
+                cache-for="30s"
                 class="flex flex-col items-center gap-0.5 rounded-xl px-2 py-1.5 text-[11px] font-medium"
                 :class="isActive(tab.href) ? 'text-teal-800' : 'text-slate-500'"
             >

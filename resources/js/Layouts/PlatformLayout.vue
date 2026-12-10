@@ -78,6 +78,8 @@ const search = () => {
                         v-for="item in group.items"
                         :key="item.href"
                         :href="item.href"
+                        prefetch
+                        cache-for="30s"
                         class="mb-1 flex items-center justify-between rounded-xl px-3 py-2 text-sm transition"
                         :class="isActive(item.href) ? 'bg-white/10 text-white' : 'text-teal-50/70 hover:bg-white/5 hover:text-white'"
                         @click="mobileOpen = false"
