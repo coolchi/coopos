@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FinancingImportBatch;
 use App\Models\IslamicFinancingProduct;
 use App\Models\TenantSetting;
+use App\Support\TenantContext;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -275,7 +276,8 @@ class OpeningFinancingController extends Controller
      */
     private function fiscalYear(?string $year): array
     {
-        $settings = TenantSetting::query()->first();
+        $settings = tenant()?->settings
+            ?? TenantSetting::query()->where('tenant_id', TenantContext::id())->first();
         $startMonth = (int) ($settings?->fiscal_year_start_month ?: 1);
         $year = (int) ($year ?: now()->year);
         $start = Carbon::create($year, $startMonth, 1)->startOfDay();
