@@ -13,6 +13,7 @@ use App\Models\Member;
 use App\Models\TenantSetting;
 use App\Models\User;
 use App\Support\BranchContext;
+use App\Support\TenantContext;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -277,7 +278,8 @@ class OpeningBalanceController extends Controller
      */
     private function fiscalYear(?string $year): array
     {
-        $settings = TenantSetting::query()->first();
+        $settings = tenant()?->settings
+            ?? TenantSetting::query()->where('tenant_id', TenantContext::id())->first();
         $startMonth = (int) ($settings?->fiscal_year_start_month ?: 1);
         $year = (int) ($year ?: now()->year);
         $start = Carbon::create($year, $startMonth, 1)->startOfDay();

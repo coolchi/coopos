@@ -4,6 +4,7 @@ namespace App\Domain\Payments;
 
 use App\Models\Tenant;
 use App\Models\TenantSetting;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -287,7 +288,8 @@ class MonipayClient
     private function tenantExtras(): array
     {
         $tenant = $this->tenant ?? tenant();
-        $settings = $tenant?->settings ?? TenantSetting::query()->first();
+        $settings = $tenant?->settings
+            ?? TenantSetting::query()->where('tenant_id', TenantContext::id())->first();
 
         return is_array($settings?->extras['monipay'] ?? null)
             ? $settings->extras['monipay']
